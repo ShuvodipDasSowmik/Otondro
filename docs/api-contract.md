@@ -85,10 +85,12 @@ A case concerns a bank when the bank is in `cases.banks`. Default: cases of the 
   "steps": [{ "id", "cityAt", "actor": "event|ai|action|result|caller|officer|system", "title", "detail", "result", "evidenceIds": [string], "documentId": string|null, "confidence": number|null, "unsure": bool, "data": {} | null }],
   "messages": [{ "id", "cityMessageId", "bankId", "customerName", "language", "text", "transferRef", "attachments": [], "reply": string|null, "createdAt" }],
   "freezes": [ ...same shape as /api/bank/freezes ],
-  "trail": { "hops": [{ "ref", "from", "fromBank", "to", "toBank", "amount", "at", "frozen": bool }] } | null,
-  "links": [{ "caseId", "accountId", "reason" }],
+  "trail": { "hops": [{ "ref", "from", "fromBank", "to", "toBank", "amount", "at", "frozen": bool, "otherCases": int }] } | null,
+  "links": [{ "accountId", "reason", "caseId", "cityCaseId", "title", "kind", "status", "outcome", "amountAtStake" }],
   "visibility": { "hiddenFields": [string], "reason": string } }
 ```
+`links` (O1): one entry per shared account and case. When the other case does not involve this bank, everything except `accountId` and `reason` is null. `hops[].otherCases`: how many linked cases reach the account in `to`.
+
 `steps[].data` keys (the pipeline writes them, the CaseDetail screen reads them): `factorsFor`, `factorsAgainst`, `unsureAbout` (arrays of strings: render "Why this decision"), `blocked: true` + `action` + `reason` (a blocked AI proposal; title starts "AI proposed"), `injection` or `givesOrders` (text that tried to instruct the system), `correction` (`{ id, reason, matchedOn: [string] }`: an officer correction applied), `attachments` (files of a caller answer), `bankId` (the bank the step is about; used for redaction).
 
 Cross-bank rule (R40): a bank sees everything about its own customers and accounts; for another bank's customers the server replaces `customerName` with the bank name ("Doel Wallet customer") and masks account ids to the bank prefix + last 2 characters (`DW-••90`) unless the account is at the viewing bank; `visibility` says what was hidden and why. `trail` comes from `cases.investigation` (written by the pipeline); `null` until it exists.

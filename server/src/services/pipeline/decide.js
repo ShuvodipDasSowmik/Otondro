@@ -4,7 +4,7 @@ import { findSimilarCorrections } from './corrections.js';
 import { LIMITS, runJudge } from './judge.js';
 import { getRuleSheet } from './ruleSheet.js';
 import { renderTemplate } from './templates.js';
-import { Plan, RENEW_BEFORE_MINUTES, keys, ANSWER_WAIT, LATER_WAIT } from './types.js';
+import { Plan, RENEW_BEFORE_MINUTES, keys, ANSWER_WAIT, LATER_WAIT, otherTheftsAt } from './types.js';
 
 const LIVE = ['REQUESTED', 'STARTING', 'ACTIVE', 'UNDER_REVIEW'];
 const MAX_RETRIES = 2;
@@ -554,7 +554,8 @@ async function theft(file, plan, sheets, judge) {
     }
     const unsure = verdict === 'UNSURE';
     for (const candidate of candidates) {
-      const risky = riskyHolder(candidate.holder);
+      // A theft of another case reached this account too: enough to hold the money for a while, never for good.
+      const risky = riskyHolder(candidate.holder) || otherTheftsAt(file, candidate.holder.accountId) > 0;
       if (!unsure || risky) holderStep(file, plan, sheets[candidate.holder.bankId], candidate, unsure);
       else ask(file, plan, 'HOW_IT_HAPPENED');
       if (unsure) watch(file, plan, candidate.holder.accountId);

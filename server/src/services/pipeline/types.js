@@ -51,7 +51,9 @@ export const CaseFile = z.object({
   asked: z.array(z.object({ info: z.string(), messageId: z.string().nullable(), status: z.enum(['WAITING', 'AVAILABLE', 'LATER', 'NONE']), since: z.string() })),
   actions: z.array(z.object({ key: z.string(), type: z.string(), request: z.record(z.string(), z.unknown()), status: z.string(), reason: z.string().nullable() })),
   freezes: z.array(z.object({ freezeId: z.string().nullable(), accountId: z.string(), amount: z.number(), kind: z.string().nullable(), status: z.string(), basis: z.string().nullable(), expiresAt: z.string().nullable() })),
-  linkedCases: z.array(z.object({ caseId: z.string(), accountId: z.string() })),
+  linkedCases: z.array(z.object({         // O1: cases that lead to the same account
+    caseId: z.string(), accountId: z.string(), kind: z.string().nullish(), outcome: z.string().nullish(),
+  })),
   corrections: z.array(z.object({ id: z.string(), reason: z.string(), kind: z.string(), matchedOn: z.array(z.string()) })), // O3
   deadlines: z.array(z.object({ kind: z.enum(['ANSWER', 'FREEZE_ENDS', 'RUN_ENDS']), at: z.string(), passed: z.boolean() })),
   unsureAbout: z.array(z.string()).optional(), // doubts about the facts themselves
@@ -68,6 +70,11 @@ export const Plan = z.object({
   actions: z.array(z.object({ key: z.string(), action: z.record(z.string(), z.unknown()) })),  // action = the city's body
   close: z.object({ outcome: z.string(), messageToCaller: z.string(), reportToBank: z.string(), evidence: z.array(z.string()) }).nullable(),
 });
+
+// How many thefts of other cases reached this account. One that turned out to be none doesn't count.
+export const otherTheftsAt = (file, accountId) => new Set(file.linkedCases
+  .filter((l) => l.accountId === accountId && l.kind === 'THEFT' && !['REJECTED', 'DUPLICATE'].includes(l.outcome))
+  .map((l) => l.caseId)).size;
 
 // Ask for a temporary freeze again this long before it should end. Early, because a request takes 6 minutes and we have
 // seen a bank end a freeze after 20 minutes that its own document gives 30.

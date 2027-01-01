@@ -19,10 +19,11 @@ async function checkCase(caseId) {
   else await traceCase(caseId);
 
   const known = told.get(caseId) ?? told.set(caseId, new Set()).get(caseId);
-  const { deadlines, freezes } = toCaseFile(row);
+  const { deadlines, freezes, linkedCases } = toCaseFile(row);
   const news = [
     ...deadlines.filter((d) => d.passed).map((d) => `${d.kind} ${d.at}`),
     ...freezes.filter((f) => f.status === 'ACTIVE').map((f) => `${f.freezeId} ACTIVE`), // no event says that it started
+    ...linkedCases.filter((l) => l.kind === 'THEFT').map((l) => `LINKED ${l.caseId} ${l.accountId}`),
   ].filter((item) => !known.has(item));
   if (trace && !news.length && !needsRetry(caseId)) return;
   await advanceCase(caseId);

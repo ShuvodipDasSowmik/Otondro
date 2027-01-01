@@ -17,6 +17,7 @@ const filters = [
   { id: 'all', label: 'All', test: () => true },
   { id: 'urgent', label: 'Urgent', test: (c) => c.flags.includes('urgent') },
   { id: 'unsure', label: 'Unsure', test: (c) => c.flags.includes('unsure') },
+  { id: 'linked', label: 'Linked', test: (c) => c.flags.includes('linked') },
   { id: 'open', label: 'Open', test: (c) => c.status !== 'closed' },
   { id: 'closed', label: 'Closed', test: (c) => c.status === 'closed' },
 ]

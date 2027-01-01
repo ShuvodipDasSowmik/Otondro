@@ -5,7 +5,8 @@ import { investigate, newRecords } from '../investigation.js';
 import { extractFields } from '../pdfText.js';
 import { answerMessage } from './answer.js';
 import { askFirstQuestion, startReadingFiles, useAnswer } from './callerAnswers.js';
-import { linkMessage, linkSharedAccounts } from './linkCase.js';
+import { linkMessage } from './linkCase.js';
+import { linkSharedAccounts } from './linkedCases.js';
 import { readMessage } from './readMessage.js';
 import { findFrozen, findTheft, rememberRecords, reportTrace, toTrace, traceCase, watchHolders } from './traceMoney.js';
 
@@ -84,7 +85,7 @@ export async function intakeMessage(event, ctx) {
     // A case that exists is traced again with what we learned. A new one was traced a moment ago.
     joined ? traceCase(caseId, { claims: { refs: facts.investigation.reported, amounts: reading.amounts } }) : reportTrace(caseId, trace).then(() => watchHolders(caseId, trace, now)),
   ]);
-  await linkSharedAccounts(caseId);
+  if (!joined) await linkSharedAccounts(caseId);
   if (event.attachments.length) startReadingFiles(caseId);
   return caseId;
 }
@@ -94,7 +95,6 @@ export async function onInvestigationResult(event, { caseId, action }) {
   if (!caseId) return;
   if (event.kind !== 'ACTION_RESULT') { // TRANSFER_SEEN or FREEZE_LAPSED
     await traceCase(caseId, { refresh: [event.account_id] });
-    await linkSharedAccounts(caseId);
     return;
   }
   const { type, request, result, reason } = action;
