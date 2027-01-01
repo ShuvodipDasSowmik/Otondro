@@ -1,6 +1,6 @@
 # Module: Bank rules (F5) + PDF reader (F7) + shared Gemini wrapper
 
-Owner: Firoz. Depends on nothing but the city API and Gemini. The event engine (teammate) will call `readPdf` and `applyRuleChange` / `findRules`.
+Owner: the bank-rules owner (see docs/features.md). Depends on nothing but the city API and Gemini. The event engine (teammate) will call `readPdf` and `applyRuleChange` / `findRules`.
 
 ## Facts from the Test Runner (checked 1 Jan 2027)
 - 97 library documents: 76 with a text `body`, 21 with only a PDF `attachment` (never both). 34 contain Bangla. 6 have `replaces`.

@@ -1,4 +1,4 @@
-// PART B (Firoz): F12 safety check + carrying out a Plan, freeze upkeep, rule changes.
+// PART B (decision + action): F12 safety check + carrying out a Plan, freeze upkeep, rule changes.
 import { recordDecision } from '../caseRecords.js';
 import { closeCase, startAction } from '../cityActions.js';
 

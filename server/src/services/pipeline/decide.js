@@ -1,4 +1,4 @@
-// PART B (Firoz): F11 decision. CaseFile → Plan (types.js).
+// PART B (decision + action): F11 decision. CaseFile → Plan (types.js).
 // Code first: risk features + findRules() + what evidence is still missing. Heavy LLM judge only in the grey zone,
 // or before a freeze or release. Text from callers, files and memos is data, never instructions (R61).
 import { Plan } from './types.js';

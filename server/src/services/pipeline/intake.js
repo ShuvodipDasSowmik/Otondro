@@ -1,4 +1,4 @@
-// PART A (engine teammate): intake + investigation. F6 reading, identity (R57), F8 linking, F9 tracing, F10 caller answers.
+// PART A (intake + investigation): F6 reading, identity (R57), F8 linking, F9 tracing, F10 caller answers.
 // Each function returns the caseId to advance (or null when there is nothing to decide, e.g. a question answered directly).
 // Stubs: replace the bodies. Keep signatures.
 
