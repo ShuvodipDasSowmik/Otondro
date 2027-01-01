@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import Alert from '../../components/Alert.jsx'
 import DataTable from '../../components/DataTable.jsx'
+import DiagramInfo from '../../components/DiagramInfo.jsx'
 import EmptyState from '../../components/EmptyState.jsx'
 import ErrorState from '../../components/ErrorState.jsx'
 import Icon from '../../components/Icon.jsx'
@@ -8,6 +9,7 @@ import Skeleton from '../../components/Skeleton.jsx'
 import Tabs from '../../components/Tabs.jsx'
 import { formatCount, formatUsd, stageName } from '../../features/admin/format.js'
 import { caseRef } from '../../features/cases/format.js'
+import { costFlow } from '../../features/diagrams/adminDiagrams.js'
 import { usePolling } from '../../hooks/usePolling.js'
 import { adminCosts } from '../../lib/api.js'
 
@@ -100,7 +102,10 @@ export default function AdminCosts() {
 
   return (
     <>
-      <h1 className="font-display text-3xl font-semibold tracking-tight">{title}</h1>
+      <div className="flex items-center gap-2">
+        <h1 className="font-display text-3xl font-semibold tracking-tight">{title}</h1>
+        <DiagramInfo diagram={costFlow} />
+      </div>
       {data && <p className="mt-2 text-ink-muted">{scope === 'all' ? 'Estimated' : `All runs: ${formatUsd(data.totals.allRuns)} · estimated`} from tokens × model price</p>}
       <div className="mt-4"><Tabs tabs={scopes} value={scope} onChange={setScope} label="Which runs" /></div>
       {!data && error && <ErrorState className="mt-6" title="Couldn't load costs" body={`${error.message} Calls are still being recorded.`} onRetry={reload} retrying={loading} />}

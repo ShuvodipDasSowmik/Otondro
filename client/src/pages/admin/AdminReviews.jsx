@@ -1,6 +1,7 @@
 import Alert from '../../components/Alert.jsx'
 import Button from '../../components/Button.jsx'
 import DataTable from '../../components/DataTable.jsx'
+import DiagramInfo from '../../components/DiagramInfo.jsx'
 import EmptyState from '../../components/EmptyState.jsx'
 import ErrorState from '../../components/ErrorState.jsx'
 import Icon from '../../components/Icon.jsx'
@@ -8,6 +9,7 @@ import Skeleton from '../../components/Skeleton.jsx'
 import { formatCount } from '../../features/admin/format.js'
 import { isMigrationPending, MIGRATION_BODY, MIGRATION_TITLE, reasonLabels } from '../../features/corrections/labels.js'
 import TargetProgress from '../../features/corrections/TargetProgress.jsx'
+import { reviewFlow } from '../../features/diagrams/adminDiagrams.js'
 import { useAsync } from '../../hooks/useAsync.js'
 import { adminReviewSummary } from '../../lib/api.js'
 
@@ -86,7 +88,10 @@ export default function AdminReviews() {
     <>
       <div className="flex flex-wrap items-start gap-3">
         <div className="me-auto">
-          <h1 className="font-display text-3xl font-semibold tracking-tight">Decision reviews</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="font-display text-3xl font-semibold tracking-tight">Decision reviews</h1>
+            <DiagramInfo diagram={reviewFlow} />
+          </div>
           <p className="mt-2 text-ink-muted">All runs. Not reviewed is never counted as correct.</p>
         </div>
         {data && <Button variant="secondary" loading={loading} loadingText="Refreshing…" onClick={reload}><Icon name="refresh" />Refresh</Button>}

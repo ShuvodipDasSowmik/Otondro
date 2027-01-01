@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import Alert from '../../components/Alert.jsx'
 import Button from '../../components/Button.jsx'
+import DiagramInfo from '../../components/DiagramInfo.jsx'
 import EmptyState from '../../components/EmptyState.jsx'
 import ErrorState from '../../components/ErrorState.jsx'
 import Icon from '../../components/Icon.jsx'
@@ -9,6 +10,7 @@ import Modal from '../../components/Modal.jsx'
 import Skeleton from '../../components/Skeleton.jsx'
 import { useToast } from '../../components/Toast.jsx'
 import { bnProps } from '../../features/cases/format.js'
+import { noticeFlow } from '../../features/diagrams/bankDiagrams.js'
 import NoticeForm from '../../features/notices/NoticeForm.jsx'
 import { useAsync } from '../../hooks/useAsync.js'
 import { bankNotices, createNotice, deleteNotice, replaceNotice } from '../../lib/api.js'
@@ -77,7 +79,10 @@ export default function BankNotices() {
   return (
     <>
       <div className="flex flex-wrap items-end gap-4">
-        <h1 className="font-display text-3xl font-semibold tracking-tight">Notices</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="font-display text-3xl font-semibold tracking-tight">Notices</h1>
+          <DiagramInfo diagram={noticeFlow} />
+        </div>
         <span className="ms-auto">{addButton}</span>
       </div>
       <Alert tone="info" className="mt-4">

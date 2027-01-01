@@ -1,11 +1,13 @@
 import Alert from '../../components/Alert.jsx'
 import DataTable from '../../components/DataTable.jsx'
+import DiagramInfo from '../../components/DiagramInfo.jsx'
 import EmptyState from '../../components/EmptyState.jsx'
 import ErrorState from '../../components/ErrorState.jsx'
 import Skeleton from '../../components/Skeleton.jsx'
 import FailureLog, { failureTitle } from '../../features/admin/FailureLog.jsx'
 import { formatCount, localTime, sourceName } from '../../features/admin/format.js'
 import { caseRef, cityTime } from '../../features/cases/format.js'
+import { eventQueue } from '../../features/diagrams/adminDiagrams.js'
 import { humanize, issuerName } from '../../features/documents/format.js'
 import { usePolling } from '../../hooks/usePolling.js'
 import { adminActivity, adminRuns } from '../../lib/api.js'
@@ -66,7 +68,10 @@ export default function AdminActivity() {
 
   return (
     <>
-      <h1 className="font-display text-3xl font-semibold tracking-tight">{title}</h1>
+      <div className="flex items-center gap-2">
+        <h1 className="font-display text-3xl font-semibold tracking-tight">{title}</h1>
+        <DiagramInfo diagram={eventQueue} />
+      </div>
       <p className="mt-2 text-ink-muted">{subtitle}</p>
       {!data && error && <ErrorState className="mt-6" title="Couldn't load activity" body={`${error.message} Cases keep running; only this view is affected.`} onRetry={reload} retrying={loading} />}
       {!data && !error && <Skeleton className="mt-6" />}
