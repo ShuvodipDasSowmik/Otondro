@@ -1,0 +1,34 @@
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import { z } from 'zod';
+
+// Local dev reads the repo-root .env; in production the variables come from the host.
+dotenv.config({ path: fileURLToPath(new URL('../../.env', import.meta.url)), quiet: true });
+
+const schema = z.object({
+  DATABASE_URL: z.string().min(1),
+  PORT: z.coerce.number().int().positive().default(4000),
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  ACCESS_TOKEN_SECRET: z.string().min(16),
+  REFRESH_TOKEN_SECRET: z.string().min(16),
+  CITY_URL: z.url().transform((u) => u.replace(/\/+$/, '')),
+  CITY_KEY: z.string().default(''),
+  CITY_SOURCE: z.enum(['test_runner', 'evaluator']).default('test_runner'),
+  ADMIN_EMAIL: z.string().optional(),
+  ADMIN_PASSWORD: z.string().optional(),
+  ADMIN_NAME: z.string().default('Admin'),
+});
+
+// Empty values count as unset so defaults apply.
+const env = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== ''));
+const parsed = schema.safeParse(env);
+
+if (!parsed.success) {
+  // Names and messages only, never values.
+  const problems = parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`);
+  console.error(`Invalid environment configuration:\n${problems.join('\n')}`);
+  process.exit(1);
+}
+
+export const config = parsed.data;
+export const isProduction = config.NODE_ENV === 'production';

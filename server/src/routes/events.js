@@ -1,0 +1,35 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import express, { Router } from 'express';
+import { z } from 'zod';
+import { config } from '../config.js';
+import { HttpError } from '../middleware/errors.js';
+import { eventsLimit } from '../middleware/rateLimit.js';
+import { processEvent, storeEvent } from '../services/events.js';
+
+const digest = (s) => createHash('sha256').update(s).digest();
+const expected = digest(`Bearer ${config.CITY_KEY}`);
+
+// Checked before the body is parsed. With no CITY_KEY configured, everything is rejected.
+function requireCityKey(req, res, next) {
+  const ok = config.CITY_KEY && timingSafeEqual(digest(req.get('authorization') ?? ''), expected);
+  if (!ok) throw new HttpError(401, 'Invalid city key', 'AUTH_REQUIRED');
+  next();
+}
+
+const eventSchema = z.looseObject({
+  run_id: z.string().min(1).max(100),
+  n: z.number().int().min(0).max(2_147_483_647),
+  kind: z.string().min(1).max(50),
+  at: z.string().max(100).optional(),
+});
+
+const router = Router();
+
+router.post('/', eventsLimit, requireCityKey, express.json({ limit: '1mb' }), async (req, res) => {
+  const event = eventSchema.parse(req.body);
+  const stored = await storeEvent(event);
+  res.json({ ok: true });
+  if (stored) processEvent(event, stored);
+});
+
+export default router;

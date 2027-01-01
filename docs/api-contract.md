@@ -19,8 +19,8 @@ Error shape (all services): `{ "error": { "message": string, "code"?: string } }
 `User` object (returned by every auth endpoint):
 ```json
 { "id": "uuid", "email": "nusrat@neonbank.example", "fullName": "Nusrat Jahan", "jobTitle": "Fraud officer",
-  "role": "admin | bank_officer", "status": "pending | approved | rejected",
-  "bank": { "id": "NEON", "name": "Neon Bank", "portalStatus": "none | pending | approved | suspended" } | null,
+  "role": "admin | bank_officer", "status": "pending | approved | rejected", "requestedAt": "ISO time (sign-up time)",
+  "bank": { "id": "NEON", "name": "Neon Bank", "portalStatus": "none | pending | approved | suspended", "suspendedAt": "ISO time | null" } | null,
   "access": "full | pending | rejected | suspended" }
 ```
 `access` for an admin is always `full`. For an officer it follows the table in the M0 plan.
@@ -33,10 +33,10 @@ Error shape (all services): `{ "error": { "message": string, "code"?: string } }
 | POST | `/api/auth/refresh` | refresh cookie | none | `200 { "user" }` + new cookies |
 | POST | `/api/auth/logout` | any | none | `200 { "ok": true }`, cookies cleared |
 | GET | `/api/auth/me` | signed in (any access) | none | `200 { "user" }` (BankPending polls this) |
-| GET | `/api/admin/banks` | admin | none | `{ "banks": [{ "id", "name", "portalStatus", "approvedAt", "suspendedAt", "officers": int, "casesThisRun": int, "requests": [{ "userId", "fullName", "email", "jobTitle", "requestedAt", "status" }] }] }` |
-| POST | `/api/admin/banks/:bankId/approve` | admin | none | `{ "bank" }`: sets `approved`, approves the bank's pending officers |
+| GET | `/api/admin/banks` | admin | none | `{ "latestRunId": "R-3" \| null, "banks": [{ "id", "name", "portalStatus", "approvedAt", "suspendedAt", "officers": int, "casesThisRun": int, "requests": [{ "userId", "fullName", "email", "jobTitle", "requestedAt", "status" }] }] }` |
+| POST | `/api/admin/banks/:bankId/approve` | admin | none | `{ "bank" }` (same shape as a `banks[]` item): sets `approved`, approves the bank's pending officers. Also reopens a `suspended` bank |
 | POST | `/api/admin/banks/:bankId/suspend` | admin | none | `{ "bank" }`: sets `suspended` (portal only; the AI keeps working) |
-| POST | `/api/admin/officers/:userId/approve` | admin | none | `{ "officer" }` |
+| POST | `/api/admin/officers/:userId/approve` | admin | none | `{ "officer" }` (same shape as a `requests[]` item) |
 | POST | `/api/admin/officers/:userId/reject` | admin | none | `{ "officer" }` |
 
 Middleware for later bank routes: `requireAuth` → `requireRole('bank_officer')` → `requireBankAccess` (403 unless `access = full`; sets `req.auth.bankId` from the DB row). Bank-scoped queries use only `req.auth.bankId`.
