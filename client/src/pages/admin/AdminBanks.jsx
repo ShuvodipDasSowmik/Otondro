@@ -90,7 +90,7 @@ export default function AdminBanks() {
   }
 
   const columns = [
-    { key: 'bank', header: 'Bank', render: (b) => <><span className="font-medium">{b.name}</span> <span className="font-mono text-ink-muted">{b.id}</span>{requests(b)}</> },
+    { key: 'bank', header: 'Bank', block: true, render: (b) => <><span className="font-medium">{b.name}</span> <span className="font-mono text-ink-muted">{b.id}</span>{requests(b)}</> },
     { key: 'portal', header: 'Portal', render: (b) => <StatusPill status={b.portalStatus} /> },
     { key: 'officers', header: 'Officers', align: 'end', render: (b) => b.officers },
     { key: 'cases', header: data?.latestRunId ? `Cases, ${data.latestRunId}` : 'Cases this run', align: 'end', render: (b) => b.casesThisRun },

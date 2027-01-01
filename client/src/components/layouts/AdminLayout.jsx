@@ -11,10 +11,11 @@ export default function AdminLayout() {
   const pending = banks.data?.banks.filter((b) => b.requests.some((r) => r.status === 'pending')).length
 
   const items = [
-    { to: '/admin/overview', icon: 'activity', label: 'Activity' },
-    { to: '/admin/banks', icon: 'bank', label: 'Banks', badge: pending ? `${pending} pending` : null },
+    { to: '/admin/overview', icon: 'activity', label: 'Activity', group: 'Live' },
     { to: '/admin/runs', icon: 'server', label: 'Runs and failures' },
+    { to: '/admin/banks', icon: 'bank', label: 'Banks', badge: pending ? `${pending} pending` : null, group: 'Manage' },
     { to: '/admin/costs', icon: 'coins', label: 'LLM cost' },
+    { to: '/admin/reviews', icon: 'check', label: 'Decision reviews' },
     { to: '/admin/settings', icon: 'sliders', label: 'City connection' },
   ]
 

@@ -6,6 +6,7 @@ import { cityGet, cityGetBuffer } from './cityClient.js';
 import { generateJson } from './llm.js';
 import { maskText } from './phoneMask.js';
 import { readPdf } from './pdfText.js';
+import { markStaleCorrections } from './pipeline/corrections.js';
 
 const PAGE = 20;
 const CONCURRENCY = 4;
@@ -196,6 +197,7 @@ export async function syncLibrary({ force = false, onProgress } = {}) {
     }
   };
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+  await markStaleCorrections().catch((err) => console.error('corrections not marked stale:', err.message)); // O3
   return report;
 }
 

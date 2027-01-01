@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { HttpError } from '../middleware/errors.js';
 import * as monitor from '../services/adminMonitor.js';
 import { parseRunFilter } from '../services/bankPortal.js';
+import { adminSummary } from '../services/reviews.js';
 
 const router = Router();
 
@@ -28,6 +29,8 @@ router.get('/runs', async (req, res) => res.json(await monitor.runs()));
 router.get('/costs', async (req, res) => res.json(await monitor.costs(runFilter(req.query.run))));
 
 router.get('/settings', (req, res) => res.json(monitor.settings()));
+
+router.get('/reviews/summary', async (req, res) => res.json(await adminSummary())); // O3
 
 router.post('/settings/test-city', async (req, res) => res.json(await monitor.testCity()));
 

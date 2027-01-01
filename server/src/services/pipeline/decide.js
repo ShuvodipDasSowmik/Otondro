@@ -1,6 +1,8 @@
 // PART B (decision + action): F11, one case file → one Plan.
 // Code settles the clear steps and picks every account and amount; the AI (judge.js) only judges the story.
-import { findSimilarCorrections } from './corrections.js';
+import { config } from '../../config.js';
+import { applyCorrectionGuidance, findSimilarCorrections, patternOf } from './corrections.js';
+import { observe } from './shadow.js';
 import { LIMITS, runJudge } from './judge.js';
 import { getRuleSheet } from './ruleSheet.js';
 import { renderTemplate } from './templates.js';
@@ -119,6 +121,7 @@ function watch(file, plan, accountId) {
 const draft = () => ({
   held: [], actions: [], waiting: false, documentId: null, evidenceIds: [], notes: [],
   confidence: 1, factorsFor: [], factorsAgainst: [], unsureAbout: [],
+  doubts: [], // from officer corrections: for the decision, never for the caller's closing message
 });
 
 function cite(plan, documentId, ids) {
@@ -132,10 +135,12 @@ function finish(plan, action, reason, close = null) {
       action, reason, confidence: plan.confidence, documentId: plan.documentId,
       evidenceIds: uniq(plan.evidenceIds.length ? plan.evidenceIds : close?.evidence ?? []),
       factorsFor: plan.factorsFor, factorsAgainst: plan.factorsAgainst,
-      unsureAbout: uniq([...plan.unsureAbout, ...plan.notes]),
+      unsureAbout: uniq([...plan.unsureAbout, ...plan.notes, ...plan.doubts]),
     },
     actions: close ? [] : plan.actions,
     close,
+    ...(plan.corrections && { corrections: plan.corrections }),
+    ...(plan.urgent && { urgent: true }),
   });
 }
 
@@ -210,7 +215,13 @@ function closeAtRunEnd(file, plan) {
     const released = file.freezes.some((f) => f.freezeId === file.releaseTarget?.freezeId && f.status === 'RELEASED');
     return closeWith(file, plan, released ? 'RELEASED' : 'RELEASE_REFUSED', why, file.releaseTarget?.amount ?? 0);
   }
-  if (file.kind !== 'THEFT' || file.stolenTotal === 0) return closeWith(file, plan, 'REJECTED', why);
+  if (file.kind !== 'THEFT') return closeWith(file, plan, 'REJECTED', why);
+  // A theft report still open here was never judged "not a theft" (that closes earlier as REJECTED).
+  // If the money couldn't be traced in time, the honest outcome is LOST, not a refusal of the report.
+  if (file.stolenTotal === 0) {
+    plan.unsureAbout = [...new Set([...(plan.unsureAbout ?? []), 'The money could not be traced before the run ended.'])];
+    return closeWith(file, plan, 'LOST', 'The run is ending and the money could not be traced in time, so nothing could be frozen.');
+  }
   return closeTheft(file, plan, heldFreezes(file, true), why);
 }
 
@@ -437,22 +448,24 @@ export function riskyHolder({ risk = {} }) {
   return risk.dealtBefore !== true && flags.filter(Boolean).length >= 2;
 }
 
-async function consult(file, plan, mode, action, amount, judge) {
+async function consult(file, plan, mode, action, amount, judge, sheets) {
   let similar = [];
   try {
-    similar = await findSimilarCorrections(file, action);
+    similar = await findSimilarCorrections(file, action, { sheets });
   } catch (err) {
     console.error('corrections not loaded:', err.message);
   }
   const corrections = [...new Map([...file.corrections, ...similar].map((c) => [c.id, c])).values()].slice(0, 2);
-  const result = await runJudge(file, mode, { corrections, amount, call: judge });
+  // Corrections that contradict each other are no guidance, so the judge doesn't see them either.
+  const result = await runJudge(file, mode, { corrections: corrections.filter((c) => !c.conflict), amount, call: judge });
   plan.confidence = result.confidence;
   plan.factorsFor = result.factorsFor;
   plan.factorsAgainst = result.factorsAgainst;
   plan.unsureAbout = [...result.unsureAbout];
   // Giving money back to a thief can't be undone, so that needs more than an ordinary no.
   const undoes = result.verdict === 'NOT_THEFT' && file.freezes.some((f) => f.status === 'ACTIVE');
-  return result.confidence < (undoes ? LIMITS.confidence : STRONG_VERDICT) ? 'UNSURE' : result.verdict;
+  const verdict = result.confidence < (undoes ? LIMITS.confidence : STRONG_VERDICT) ? 'UNSURE' : result.verdict;
+  return applyCorrectionGuidance(plan, corrections, verdict);
 }
 
 // ---------- Theft ----------
@@ -546,7 +559,7 @@ async function theft(file, plan, sheets, judge) {
 
   if (candidates.length || temporary.length) {
     const amount = Math.max(file.stolenTotal, ...candidates.map((c) => c.amount));
-    const verdict = await consult(file, plan, 'theft', candidates.length ? 'FREEZE' : 'CONFIRM', amount, judge);
+    const verdict = await consult(file, plan, 'theft', candidates.length ? 'FREEZE' : 'CONFIRM', amount, judge, sheets);
     if (verdict === 'NOT_THEFT') {
       if (pending.length) return finish(plan, 'WAIT', 'This does not look like theft; waiting for the open requests.');
       if (storyIsComing(file)) return finish(plan, 'WAIT', 'This does not look like theft, but we hear the caller out first.');
@@ -555,13 +568,16 @@ async function theft(file, plan, sheets, judge) {
     const unsure = verdict === 'UNSURE';
     for (const candidate of candidates) {
       // A theft of another case reached this account too: enough to hold the money for a while, never for good.
-      const risky = riskyHolder(candidate.holder) || otherTheftsAt(file, candidate.holder.accountId) > 0;
+      // An officer said such a case was missed or slow: act on the reversible step now.
+      const risky = plan.urgent || riskyHolder(candidate.holder) || otherTheftsAt(file, candidate.holder.accountId) > 0;
       if (!unsure || risky) holderStep(file, plan, sheets[candidate.holder.bankId], candidate, unsure);
       else ask(file, plan, 'HOW_IT_HAPPENED');
-      if (unsure) watch(file, plan, candidate.holder.accountId);
+      if (unsure || plan.urgent) watch(file, plan, candidate.holder.accountId);
     }
     for (const freeze of temporary) {
-      if (unsure) ask(file, plan, 'HOW_IT_HAPPENED'); // never permanent while unsure
+      // Never permanent on an unsure story. Under an officer's caution the doubt is the story only, so the rule's
+      // complete confirm proof (e.g. a police report) still confirms; confirmStep asks for whatever is missing.
+      if (unsure && !plan.cautionCapped) ask(file, plan, 'HOW_IT_HAPPENED');
       else confirmStep(file, plan, sheets, freeze);
     }
     if (plan.actions.length || plan.waiting || pending.length) return openPlan(plan, 'Waiting for answers before the next step.');
@@ -579,11 +595,11 @@ async function theft(file, plan, sheets, judge) {
   // We froze on the first message. The caller's story can still show that nobody stole anything.
   if (live.length || file.freezes.some((f) => f.status === 'RELEASED')) {
     if (storyIsComing(file)) return finish(plan, 'WAIT', 'The money is held. We hear the caller out before we close.');
-    if ((await consult(file, plan, 'theft', 'CLOSE', file.stolenTotal, judge)) === 'NOT_THEFT') return undoFreezes(file, plan, sheets);
+    if ((await consult(file, plan, 'theft', 'CLOSE', file.stolenTotal, judge, sheets)) === 'NOT_THEFT') return undoFreezes(file, plan, sheets);
   }
   // The caller paid a shop: nothing to freeze there, but is it a theft or a quarrel about a purchase?
   if (file.holders.some((h) => h.risk.shop === 'yes' && file.stolenTransfers.some((t) => t.to === h.accountId))) {
-    const verdict = await consult(file, plan, 'theft', 'CLOSE', file.stolenTotal, judge);
+    const verdict = await consult(file, plan, 'theft', 'CLOSE', file.stolenTotal, judge, sheets);
     if (storyIsComing(file)) return finish(plan, 'WAIT', 'The money went to a shop. We hear the caller out first.');
     if (verdict === 'NOT_THEFT') return closeWith(file, plan, 'REJECTED', 'This was a payment to a shop, not a theft.');
   }
@@ -619,7 +635,7 @@ async function release(file, plan, sheets, judge) {
 
   if (askState(file, 'SOURCE_OF_MONEY') === 'waiting') return finish(plan, 'WAIT', 'Waiting to hear where the money came from.');
 
-  const verdict = await consult(file, plan, 'release', 'RELEASE', target.amount, judge);
+  const verdict = await consult(file, plan, 'release', 'RELEASE', target.amount, judge, sheets);
   if (verdict === 'KEEP') return closeWith(file, plan, 'RELEASE_REFUSED', 'The frozen money does not look like the caller\'s own.', target.amount);
 
   const holder = holderOf(file, target.accountId);
@@ -686,7 +702,20 @@ const isDuplicate = (file) => Boolean(file.duplicateOf);
  * @param {{sheets?: object, judge?: Function}} [options] sheets: { [bankId]: RuleSheet }. judge: tests only.
  * @returns {Promise<object>} Plan
  */
-export async function decide(caseFile, { sheets = {}, judge } = {}) {
+export async function decide(caseFile, options) {
+  const plan = await decideCase(caseFile, options);
+  if (config.SHADOW_MODEL === 'on') shadow(caseFile, plan.decision);
+  return plan;
+}
+
+// Not awaited, and it gets copies: a shadow model can't change or delay a decision.
+function shadow(caseFile, decision) {
+  Promise.resolve()
+    .then(() => observe(patternOf(caseFile, decision.action, { documentId: decision.documentId }), structuredClone(decision)))
+    .catch((err) => console.error('shadow model:', err.message));
+}
+
+async function decideCase(caseFile, { sheets = {}, judge } = {}) {
   const plan = draft();
   plan.notes.push(...(caseFile.unsureAbout ?? []));
   if (caseFile.closed) return confirmAgain(caseFile, plan, await withSheets(caseFile, sheets));

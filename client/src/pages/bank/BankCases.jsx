@@ -24,6 +24,15 @@ const filters = [
 
 const load = () => bankCases()
 
+// What to read first. The server sends newest first, and that order is kept inside each group.
+const needsAttention = (c) => c.status !== 'closed' && (c.flags.includes('urgent') || c.flags.includes('unsure'))
+const groups = [
+  { title: 'Needs attention', test: needsAttention },
+  { title: 'Being handled', test: (c) => c.status !== 'closed' && !needsAttention(c) },
+  { title: 'Closed', test: (c) => c.status === 'closed' },
+]
+const urgentFirst = (a, b) => b.flags.includes('urgent') - a.flags.includes('urgent')
+
 function matches(item, text) {
   const amount = item.amountAtStake
   return [caseRef(item), item.title, item.summary, amount != null && `${amount} ${formatTaka(amount)}`]
@@ -40,7 +49,7 @@ export default function BankCases() {
   const cases = data?.cases ?? []
   const text = search.trim().toLowerCase()
   const shown = cases.filter(filters.find((f) => f.id === filter).test).filter((c) => !text || matches(c, text))
-  const attention = cases.filter((c) => c.status !== 'closed' && (c.flags.includes('urgent') || c.flags.includes('unsure'))).length
+  const attention = cases.filter(needsAttention).length
   const tabs = filters.map((f) => ({
     id: f.id,
     label: <>{f.label} <span className="tabular-nums text-ink-muted">{cases.filter(f.test).length}</span></>,
@@ -76,9 +85,20 @@ export default function BankCases() {
             {shown.length === 0 ? (
               <EmptyState icon="filter" title={text ? 'No cases match your search' : 'No cases in this tab'} />
             ) : (
-              <ul className="divide-y divide-rule rounded-card border border-rule bg-surface shadow-card">
-                {shown.map((c) => <CaseRow key={c.id} item={c} />)}
-              </ul>
+              <div className="space-y-6">
+                {groups.map((group) => {
+                  const rows = shown.filter(group.test).sort(urgentFirst)
+                  if (rows.length === 0) return null
+                  return (
+                    <section key={group.title}>
+                      <h2 className="mb-2 flex items-baseline gap-2 text-sm font-semibold">{group.title}<span className="font-normal tabular-nums text-ink-muted">{rows.length}</span></h2>
+                      <ul className="divide-y divide-rule overflow-hidden rounded-card border border-rule bg-surface shadow-card">
+                        {rows.map((c) => <CaseRow key={c.id} item={c} />)}
+                      </ul>
+                    </section>
+                  )
+                })}
+              </div>
             )}
           </div>
         </>

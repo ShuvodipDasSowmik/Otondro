@@ -3,7 +3,7 @@ import { query } from '../db.js';
 import { maskPhones, maskText } from './phoneMask.js';
 
 // ---------- Cross-bank redaction (R40), pure ----------
-const ACCOUNT = /\b(BC|DW|NB|OH|SK)-[A-Z0-9-]*[A-Z0-9]/g;
+export const ACCOUNT = /\b(BC|DW|NB|OH|SK)-[A-Z0-9-]*[A-Z0-9]/g;
 
 // Keeps the bank prefix and the last 2 characters: real ids are short (NB-4471), so more would reveal the account.
 export const maskAccount = (id) => `${id.slice(0, 2)}-••${id.slice(3).slice(-2)}`;

@@ -5,12 +5,12 @@ import Icon from '../Icon.jsx'
 import Shell from './Shell.jsx'
 
 const items = [
-  { to: '/bank/cases', icon: 'inbox', label: 'Cases' },
+  { to: '/bank/cases', icon: 'inbox', label: 'Cases', group: 'Casework' },
   { to: '/bank/freezes', icon: 'lock', label: 'Freezes' },
-  { to: '/bank/notices', icon: 'megaphone', label: 'Notices' },
-  { to: '/bank/documents', icon: 'book', label: 'Documents' },
   { to: '/bank/corrections', icon: 'undo', label: 'Corrections' },
-  { to: '/bank/settings', icon: 'user', label: 'Profile' },
+  { to: '/bank/documents', icon: 'book', label: 'Documents', group: 'What decisions rest on' },
+  { to: '/bank/notices', icon: 'megaphone', label: 'Notices' },
+  { to: '/bank/settings', icon: 'user', label: 'Profile', group: 'Account' },
 ]
 
 export default function BankLayout() {

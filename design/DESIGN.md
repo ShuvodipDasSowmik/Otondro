@@ -1,0 +1,30 @@
+# Golden Hour design system
+
+`design/reference.html` is the base: a bank case docket (paper, ink, banknote green, rubber-stamp decisions, ballpoint-blue AI notes). The app's tokens live in `client/src/index.css`. This file records where the app deliberately differs from the reference, and why.
+
+## Who and where
+Bank fraud officers and one operator, reading case after case for a whole shift. Mode: operate. Calm surfaces, strong hierarchy, colour only for state.
+
+## Long shifts
+| Token | Reference | App | Why |
+|---|---|---|---|
+| `paper` | `#F4F1EA` | `#EFEBE1` | less glare on the large page area |
+| `surface` | `#FFFFFF` | `#FBF9F4` | no pure white blocks |
+| `sunk` | `#ECE8DE` | `#E7E2D6` | keeps its step below paper |
+| `ink-faint` | `#646B74` | `#5C636C` | stays above 4.5:1 on `sunk` |
+
+**Night desk:** the same token names redefined under `:root[data-theme="night"]` (warm charcoal, not black). The sidebar's "Desk light" offers Day, Night and Auto; Auto follows `prefers-color-scheme`. Style with tokens only and both themes work. On a filled button use `text-on-primary`, never `text-white`.
+
+## Evidence board (money map)
+- Tokens: `board`, `board-grain`, `thread`, and one `bank-*` tag per bank. A tag always sits beside the bank's name, so colour never carries the meaning alone.
+- One pinned card per account, columns by distance from the victim, threads sag slightly. Layout is pure (`features/cases/moneyLayout.js`).
+- Solid blue border and "Frozen" stamp: money held. Dashed grey: unconnected bank, "Limited view". Red tint: cashed out.
+- The board shrinks to fit down to 80%, then scrolls. Below `md` it becomes a top-to-bottom list. A transfers table is always available.
+- Threads draw in once when the map opens; reduced motion shows them finished.
+- A transfer label hangs just above its thread and the column gap is wider than the label, so the thread is seen running from card to card.
+
+## Patterns
+- **Urgency first:** case list groups "Needs attention", "Being handled", "Closed"; freezes list temporary ones first.
+- **Navigation:** grouped by job (casework, what decisions rest on, account; live, manage).
+- **Tables:** `DataTable` stacks into labelled rows on phones. `block` on a column keeps it full width; `stack={false}` keeps a scrolling table (needed when a header holds a control).
+- **Timeline:** actor and city time head each step; "Decisions and warnings" filters to turning points. Officer review controls go in the `reviewSlot(step)` prop of `Timeline`.

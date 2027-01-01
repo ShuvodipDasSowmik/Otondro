@@ -21,16 +21,6 @@ export function DecisionStamp({ item }) {
   )
 }
 
-export function CostChip({ usd }) {
-  return (
-    <span className="inline-flex items-center gap-1.5 h-7 px-2 rounded-control border border-rule text-sm">
-      <Icon name="coins" className="size-4 text-ink-muted" />
-      <span className="font-mono tabular-nums">${Number(usd ?? 0).toFixed(4)}</span>
-      <span className="text-ink-muted">LLM cost</span>
-    </span>
-  )
-}
-
 export function SourceCitation({ documentId }) {
   return (
     <Link to={`/bank/documents?doc=${encodeURIComponent(documentId)}`} className="inline-flex max-w-full items-center gap-1.5 h-7 px-2 rounded-control border border-rule-strong bg-paper text-xs hover:bg-sunk">

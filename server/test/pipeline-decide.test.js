@@ -235,6 +235,16 @@ test('at the end of the run a temporary freeze does not count', async () => {
   assert.equal(plan.close.outcome, 'LOST');
 });
 
+// Seen in a real run: tracing was down, so no stolen money was known when the run ended.
+test('at the end of the run an untraced theft report closes as LOST, not REJECTED', async () => {
+  const plan = await run(caseFile({
+    deadlines: [{ kind: 'RUN_ENDS', at: NOW, passed: true }],
+    stolenTransfers: [], stolenTotal: 0, holders: [],
+  }));
+  assert.equal(plan.close.outcome, 'LOST');
+  assert.ok(plan.decision.unsureAbout.some((u) => /could not be traced/.test(u)));
+});
+
 // ---------- The real Neon sheet ----------
 
 const realNeon = {

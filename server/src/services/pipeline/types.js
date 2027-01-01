@@ -16,6 +16,12 @@ export const Reading = z.object({
   summary: z.string(),
 });
 
+// O3: an officer correction of a similar case. `effect` is CAUTION, URGENCY or NOTE.
+export const Correction = z.object({
+  id: z.string(), reason: z.string(), kind: z.string(), matchedOn: z.array(z.string()),
+  effect: z.string().optional(), documentId: z.string().nullish(), bankId: z.string().optional(), conflict: z.boolean().optional(),
+});
+
 export const CaseFile = z.object({
   caseId: z.string(), runPk: z.string(), runId: z.string(), cityCaseId: z.string().optional(),
   closed: z.boolean().optional(),         // a closed case can only have its freezes confirmed again after a rule change
@@ -54,7 +60,7 @@ export const CaseFile = z.object({
   linkedCases: z.array(z.object({         // O1: cases that lead to the same account
     caseId: z.string(), accountId: z.string(), kind: z.string().nullish(), outcome: z.string().nullish(),
   })),
-  corrections: z.array(z.object({ id: z.string(), reason: z.string(), kind: z.string(), matchedOn: z.array(z.string()) })), // O3
+  corrections: z.array(Correction),      // O3
   deadlines: z.array(z.object({ kind: z.enum(['ANSWER', 'FREEZE_ENDS', 'RUN_ENDS']), at: z.string(), passed: z.boolean() })),
   unsureAbout: z.array(z.string()).optional(), // doubts about the facts themselves
   costUsd: z.number(),
@@ -69,6 +75,8 @@ export const Plan = z.object({
   }),
   actions: z.array(z.object({ key: z.string(), action: z.record(z.string(), z.unknown()) })),  // action = the city's body
   close: z.object({ outcome: z.string(), messageToCaller: z.string(), reportToBank: z.string(), evidence: z.array(z.string()) }).nullable(),
+  corrections: z.array(Correction).optional(), // O3: applied to this decision; executePlan writes them down
+  urgent: z.boolean().optional(),
 });
 
 // How many thefts of other cases reached this account. One that turned out to be none doesn't count.
