@@ -1,60 +1,83 @@
-import { useCallback, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import Alert from '../../components/Alert.jsx'
+import Button from '../../components/Button.jsx'
 import EmptyState from '../../components/EmptyState.jsx'
 import ErrorState from '../../components/ErrorState.jsx'
 import Icon from '../../components/Icon.jsx'
-import Skeleton from '../../components/Skeleton.jsx'
 import Tabs from '../../components/Tabs.jsx'
 import { useAuth } from '../../features/auth/AuthContext.jsx'
-import { DecisionStamp, UncertaintyNote } from '../../features/cases/CaseParts.jsx'
+import CaseBrief from '../../features/cases/CaseBrief.jsx'
+import { DecisionStamp, FlagPills } from '../../features/cases/CaseParts.jsx'
+import { CaseDetailSkeleton } from '../../features/cases/CaseSkeleton.jsx'
 import { bnProps, caseRef, cityTime } from '../../features/cases/format.js'
 import LinkedCases from '../../features/cases/LinkedCases.jsx'
 import Messages, { Report } from '../../features/cases/Messages.jsx'
 import MoneyMap from '../../features/cases/MoneyMap.jsx'
+import { caseOrder, markSeen, saveCaseOrder } from '../../features/cases/seen.js'
+import { isKey } from '../../features/cases/steps.js'
 import Timeline from '../../features/cases/Timeline.jsx'
 import ReviewControl from '../../features/corrections/ReviewControl.jsx'
-import { formatTaka } from '../../features/documents/format.js'
 import { usePolling } from '../../hooks/usePolling.js'
 import { bankCase } from '../../lib/api.js'
 
-const tabs = [
-  { id: 'timeline', label: 'Timeline' },
-  { id: 'map', label: 'Money map' },
-  { id: 'messages', label: 'Messages and files' },
-  { id: 'report', label: 'Outcome and report' },
-]
-
+const tabIds = ['timeline', 'map', 'messages', 'report']
 const isOpen = (data) => data.case.status !== 'closed'
-
 const asideCard = 'rounded-card border border-rule bg-surface p-4 text-sm break-words'
 
-/** The four things an officer checks first, in one line of the docket. */
-function Facts({ item, freezes }) {
-  const held = freezes.filter((f) => f.status === 'ACTIVE').reduce((sum, f) => sum + f.amount, 0)
-  const facts = [
-    ['At stake', item.amountAtStake != null && formatTaka(item.amountAtStake), 'font-mono'],
-    ['Frozen now', freezes.length > 0 && formatTaka(held), 'font-mono text-freeze'],
-    ['Banks', item.banks.join(', ')],
-    ['LLM cost', `$${Number(item.costUsd ?? 0).toFixed(4)}`, 'font-mono'],
-  ].filter(([, value]) => value)
-  return (
-    <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-3 border-y border-rule py-3 text-sm">
-      {facts.map(([label, value, tone]) => (
-        <div key={label}>
-          <dt className="text-xs text-ink-muted">{label}</dt>
-          <dd className={`mt-0.5 flex min-h-7 items-center font-medium tabular-nums ${tone ?? ''}`}>{value}</dd>
-        </div>
-      ))}
-    </dl>
-  )
+// The router shows another tab a little after the click, so the jump waits for the render that holds its target.
+function useReveal() {
+  const pending = useRef(null)
+  useEffect(() => {
+    const el = pending.current && document.getElementById(pending.current)
+    if (!el || el.closest('[hidden]')) return
+    pending.current = null
+    el.closest('details')?.setAttribute('open', '')
+    el.scrollIntoView({ block: 'start' })
+    el.focus({ preventScroll: true })
+  })
+  return (id) => { pending.current = id }
+}
+
+/** Steps that arrived while the officer was reading. Nothing on screen moves for them. */
+function useNewSteps(steps) {
+  const known = useRef(null)
+  const [fresh, setFresh] = useState(() => new Set())
+  useEffect(() => {
+    if (!steps) return
+    const added = known.current ? steps.filter((s) => !known.current.has(s.id)).map((s) => s.id) : []
+    known.current = new Set(steps.map((s) => s.id))
+    if (added.length) setFresh((old) => new Set([...old, ...added]))
+  }, [steps])
+  // The bar is dismissed once read; the steps keep their mark while the case is open.
+  const [read, setRead] = useState(() => new Set())
+  const unread = [...fresh].filter((id) => !read.has(id))
+  return [fresh, unread, () => setRead(new Set(fresh))]
 }
 
 function Case({ caseId }) {
   const { user } = useAuth()
   const load = useCallback(() => bankCase(caseId), [caseId])
   const { data, error, loading, reload } = usePolling(load, 5_000, isOpen)
-  const [tab, setTab] = useState('timeline')
+  const [params, setParams] = useSearchParams()
+  const tab = tabIds.includes(params.get('tab')) ? params.get('tab') : 'timeline'
+  const keyOnly = params.get('steps') === 'key'
+  const set = (changes) => setParams((p) => {
+    for (const [key, value] of Object.entries(changes)) value ? p.set(key, value) : p.delete(key)
+    return p
+  }, { replace: true })
+  // A tab stays mounted once visited, so a half-written review or an open table survives a look elsewhere.
+  const [visited, setVisited] = useState(() => new Set([tab]))
+  if (!visited.has(tab)) setVisited(new Set([...visited, tab]))
+
+  const [fresh, unread, markRead] = useNewSteps(data?.steps)
+  const item = data?.case
+  useEffect(() => { if (item) markSeen(item) }, [item])
+
+  const reveal = useReveal()
+  const heading = useRef(null)
+  const ready = Boolean(data)
+  useEffect(() => { if (ready) heading.current?.focus({ preventScroll: true }) }, [ready])
 
   if (error?.status === 404) {
     return <EmptyState className="mt-4" icon="file" title="Case not found" body={`It doesn't exist, or it doesn't involve ${user.bank?.name}.`} />
@@ -62,13 +85,49 @@ function Case({ caseId }) {
   if (!data && error) {
     return <ErrorState className="mt-4" title="Couldn't load this case" body={`${error.message} Try again; nothing is lost.`} onRetry={reload} retrying={loading} />
   }
-  if (!data) return <Skeleton className="mt-4" />
+  if (!data) return <CaseDetailSkeleton />
 
-  const { case: item, steps, messages, freezes, trail, links, visibility } = data
+  const { steps, messages, freezes, trail, links, visibility } = data
   const opened = cityTime(item.openedCityAt)
+  const last = cityTime(steps.at(-1)?.cityAt)
   const title = item.title || item.summary || 'New case'
-  const expiries = freezes.filter((f) => f.status === 'ACTIVE' && f.kind === 'TEMPORARY' && f.expiresCityAt)
-  const ends = expiries.map((f) => f.expiresCityAt).sort()[0]
+
+  const jump = (stepId) => {
+    const step = steps.find((s) => s.id === stepId)
+    reveal(`step-${stepId}`)
+    set({ tab: '', steps: keyOnly && step && isKey(step) ? 'key' : '' })
+  }
+  // Evidence that is on this case opens where it lives.
+  const openEvidence = (id) => {
+    if (messages.some((m) => m.cityMessageId === id)) return () => { reveal(`msg-${id}`); set({ tab: 'messages' }) }
+    if (trail?.hops?.some((h) => h.ref === id)) return () => { reveal('case-panel-map'); set({ tab: 'map' }) }
+    return null
+  }
+
+  const counts = { messages: messages.length }
+  const tabs = [['timeline', 'Timeline'], ['map', 'Money map'], ['messages', 'Messages and files'], ['report', 'Outcome and report']]
+    .map(([id, label]) => ({
+      id,
+      label: counts[id] ? <>{label} <span className="tabular-nums text-ink-muted">{counts[id]}</span></> : label,
+    }))
+  const panels = {
+    timeline: () => (steps.length === 0
+      ? <EmptyState icon="clock" title="This case has no steps yet" body="The message arrived and is queued. Steps appear within seconds." />
+      : <Timeline
+          steps={steps}
+          opened={item.openedCityAt}
+          open={isOpen(data)}
+          keyOnly={keyOnly}
+          onKeyOnly={(value) => set({ steps: value ? 'key' : '' })}
+          fresh={fresh}
+          onOpen={openEvidence}
+          reviewSlot={(step) => <ReviewControl caseId={caseId} step={step} onSaved={reload} />}
+        />),
+    map: () => <MoneyMap trail={trail} freezes={freezes} bankId={user.bank?.id} />,
+    messages: () => <Messages messages={messages} />,
+    report: () => <Report item={item} bankName={user.bank?.name} />,
+  }
+  const side = visibility.hiddenFields.length > 0 || links.length > 0
 
   return (
     <>
@@ -76,47 +135,91 @@ function Case({ caseId }) {
       <header className="mt-4 flex flex-wrap items-start gap-4">
         <div className="min-w-0 flex-1 basis-72 break-words">
           <p className="font-mono text-sm text-ink-muted">
-            {[caseRef(item), `run ${item.runId}`, opened && `opened city ${opened}`].filter(Boolean).join(' · ')}
+            {[caseRef(item), `run ${item.runId}`, opened && `opened city ${opened}`, last && `last step ${last}`].filter(Boolean).join(' · ')}
           </p>
-          <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-balance" {...bnProps(title)}>{title}</h1>
-          {ends && (
-            <p className="mt-2">
-              <span className="inline-flex items-center gap-1 h-6 px-2 rounded-pill text-xs font-medium bg-danger-tint text-danger">
-                <Icon name="clock" className="size-3.5" />Temporary freeze ends city {cityTime(ends)}
-              </span>
-            </p>
-          )}
+          <h1 ref={heading} tabIndex={-1} className="mt-1 font-display text-3xl font-semibold tracking-tight text-balance focus:outline-none" {...bnProps(title)}>{title}</h1>
+          {item.flags.length > 0 && <p className="mt-2 flex flex-wrap gap-1.5"><FlagPills flags={item.flags} /></p>}
         </div>
         <DecisionStamp item={item} />
       </header>
-      <Facts item={item} freezes={freezes} />
-      {/* On a phone the side column falls below the whole timeline, so doubt is said up here. */}
-      {item.unsureAbout.length > 0 && <div className="mt-4 lg:hidden"><UncertaintyNote items={item.unsureAbout} /></div>}
+      <CaseBrief item={item} steps={steps} freezes={freezes} bank={user.bank} onJump={jump} />
 
-      <div className={`mt-6 grid gap-8 ${tab === 'map' ? '' : 'lg:grid-cols-[minmax(0,1fr)_20rem]'}`}>
+      <div className={`mt-6 grid gap-8 ${tab !== 'map' && side ? 'lg:grid-cols-[minmax(0,1fr)_18rem]' : ''}`}>
         <div className="min-w-0">
-          <Tabs label="Case sections" tabs={tabs} value={tab} onChange={setTab} />
-          <div role="tabpanel" aria-label={tabs.find((t) => t.id === tab).label} className="mt-4">
-            {tab === 'timeline' && (steps.length === 0
-              ? <EmptyState icon="clock" title="This case has no steps yet" body="The message arrived and is queued. Steps appear within seconds." />
-              : <Timeline steps={steps} open={isOpen(data)} reviewSlot={(step) => <ReviewControl caseId={caseId} step={step} onSaved={reload} />} />)}
-            {tab === 'map' && <MoneyMap trail={trail} freezes={freezes} bankId={user.bank?.id} />}
-            {tab === 'messages' && <Messages messages={messages} />}
-            {tab === 'report' && <Report item={item} bankName={user.bank?.name} />}
+          <div className="sticky top-0 z-20 bg-paper max-lg:static">
+            <Tabs id="case" label="Case sections" tabs={tabs} value={tab} onChange={(id) => set({ tab: id === 'timeline' ? '' : id })} />
           </div>
+          {tabIds.filter((id) => visited.has(id)).map((id) => (
+            <div key={id} role="tabpanel" id={`case-panel-${id}`} aria-labelledby={`case-tab-${id}`} tabIndex={-1} hidden={id !== tab} className="mt-4 scroll-mt-16">
+              {panels[id]()}
+            </div>
+          ))}
         </div>
-        <aside className={tab === 'map' ? 'grid min-w-0 items-start gap-4 md:grid-cols-3' : 'space-y-4 min-w-0'}>
-          {item.unsureAbout.length > 0 && <div className="max-lg:hidden"><UncertaintyNote items={item.unsureAbout} /></div>}
-          {visibility.hiddenFields.length > 0 && (
-            <section className={asideCard}>
-              <h2 className="font-medium flex items-center gap-2"><Icon name="eye-off" />What {user.bank?.name} can see</h2>
-              <p className="mt-1 text-ink-muted">{visibility.reason}</p>
-            </section>
-          )}
-          <LinkedCases links={links} className={asideCard} />
-        </aside>
+        {side && (
+          <aside className={tab === 'map' ? 'grid min-w-0 items-start gap-4 md:grid-cols-2' : 'space-y-4 min-w-0'}>
+            <LinkedCases links={links} className={asideCard} />
+            {visibility.hiddenFields.length > 0 && (
+              <section className={asideCard}>
+                <h2 className="font-medium flex items-center gap-2"><Icon name="eye-off" />What {user.bank?.name} can see</h2>
+                <p className="mt-1 text-ink-muted">{visibility.reason}</p>
+              </section>
+            )}
+          </aside>
+        )}
+      </div>
+
+      <div role="status" className="fixed inset-x-4 bottom-4 z-30 flex justify-center pointer-events-none">
+        {unread.length > 0 && (
+          <span className="pointer-events-auto inline-flex items-center gap-1 rounded-card bg-ink py-1.5 ps-4 pe-1.5 text-sm text-on-ink shadow-pop">
+            {unread.length} new {unread.length === 1 ? 'step' : 'steps'}
+            <Button variant="secondary" size="sm" className="ms-2" onClick={() => { jump(unread[0]); markRead() }}>Show</Button>
+            <button type="button" aria-label="Dismiss" onClick={markRead} className="size-8 inline-flex items-center justify-center rounded-control"><Icon name="x" /></button>
+          </span>
+        )}
       </div>
     </>
+  )
+}
+
+/** Back to the list as it was left, and on to its neighbours without going back at all. */
+function CaseNav({ caseId }) {
+  const navigate = useNavigate()
+  const { ids, search } = caseOrder()
+  const at = ids.indexOf(caseId)
+  const previous = at > 0 ? ids[at - 1] : null
+  const next = at >= 0 ? ids[at + 1] : null
+  const go = useCallback((id) => {
+    saveCaseOrder({ opened: id })
+    navigate(`/bank/cases/${encodeURIComponent(id)}`)
+  }, [navigate])
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, select, textarea, dialog')) return
+      const target = { '[': previous, ']': next }[e.key]
+      if (target) go(target)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [previous, next, go])
+
+  return (
+    <nav aria-label="Case navigation" className="flex flex-wrap items-center gap-2 text-sm">
+      <Link to={{ pathname: '/bank/cases', search }} className="inline-flex items-center gap-1.5 rounded-control text-ink-muted hover:text-ink">
+        <Icon name="arrow-l" />All cases
+      </Link>
+      {at >= 0 && ids.length > 1 && (
+        <span className="ms-auto inline-flex items-center gap-2">
+          <span className="tabular-nums text-ink-muted">{at + 1} of {ids.length}</span>
+          <Button variant="secondary" size="sm" disabled={!previous} onClick={() => go(previous)} title="Previous case  [">
+            <Icon name="arrow-l" />Previous<span className="sr-only"> case</span>
+          </Button>
+          <Button variant="secondary" size="sm" disabled={!next} onClick={() => go(next)} title="Next case  ]">
+            Next<span className="sr-only"> case</span><Icon name="arrow-r" />
+          </Button>
+        </span>
+      )}
+    </nav>
   )
 }
 
@@ -124,9 +227,7 @@ export default function CaseDetail() {
   const { caseId } = useParams()
   return (
     <>
-      <Link to="/bank/cases" className="inline-flex items-center gap-1.5 text-sm text-ink-muted hover:text-ink">
-        <Icon name="arrow-l" />All cases
-      </Link>
+      <CaseNav caseId={caseId} />
       {/* Keyed so a linked case starts fresh instead of showing the previous one. */}
       <Case key={caseId} caseId={caseId} />
     </>
