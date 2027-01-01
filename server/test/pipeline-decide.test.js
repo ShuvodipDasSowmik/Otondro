@@ -398,6 +398,33 @@ test('a payment to an honest shop is never frozen', async () => {
   assert.deepEqual([plan.close.outcome, plan.actions], ['REJECTED', []]);
 });
 
+// Seen in test-7 / D3: when the judge said THEFT, the caller heard that money still in the shop's account had already left.
+test('money that only reached an honest shop is never reported as lost', async () => {
+  const shop = holder({ freezeLimit: 0, risk: { shop: 'yes' } });
+  for (const verdict of ['THEFT', 'UNSURE']) {
+    const plan = await run(caseFile({ holders: [shop] }), { verdict });
+    assert.deepEqual([plan.close.outcome, plan.actions], ['REJECTED', []], verdict);
+    assert.doesNotMatch(plan.close.messageToCaller, /already left/);
+    assert.match(plan.close.reportToBank, /shop.*officer/i);
+  }
+  const ending = await run(caseFile({ holders: [shop], runEndsAt: NOW }));
+  assert.equal(ending.close.outcome, 'REJECTED', 'also when the run ends');
+});
+
+test('a shop next to a thief does not hide what was lost or saved', async () => {
+  const shop = holder({ freezeLimit: 0, stolenArrived: 5_000, stillHere: 5_000, risk: { shop: 'yes' } });
+  const thief = holder({ accountId: 'BK-200', stolenArrived: 15_000, stillHere: 0 });
+  const stolenTransfers = [
+    { ref: 'TX-1', at: NOW, amount: 5_000, from: 'BK-001', to: 'BK-100' },
+    { ref: 'TX-2', at: NOW, amount: 15_000, from: 'BK-001', to: 'BK-200' },
+  ];
+  const lost = await run(caseFile({ stolenTransfers, holders: [shop, thief], cashedOut: 15_000 }));
+  assert.equal(lost.close.outcome, 'LOST');
+  const saved = { ...held, accountId: 'BK-200', amount: 15_000 };
+  const partial = await run(caseFile({ stolenTransfers, holders: [shop, thief], freezes: [saved] }));
+  assert.equal(partial.close.outcome, 'PARTIAL');
+});
+
 test('no more than what other cases left', async () => {
   const plan = await run(caseFile({ holders: [holder({ freezeLimit: 12_000 })] }));
   assert.deepEqual(freezes(plan).map((a) => a.amount), [12_000]);
