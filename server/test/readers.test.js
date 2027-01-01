@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { config } from '../src/config.js';
 import { estimateUsd } from '../src/services/llm.js';
 import { extractFields, maskPhones, textQuality } from '../src/services/pdfText.js';
 
@@ -36,9 +35,7 @@ test('maskPhones', () => {
   assert.equal(maskPhones('call 01712345678'), 'call *********78');
 });
 
-test('estimateUsd uses per-million prices, unknown models as heavy', () => {
-  assert.equal(estimateUsd('no-such-model', 1_000_000, 1_000_000), 11.25);
-  if (config.GEMINI_MODEL_LIGHT && !config.GEMINI_PRICES_JSON) {
-    assert.equal(estimateUsd(config.GEMINI_MODEL_LIGHT, 1_000_000, 1_000_000), 0.5);
-  }
+test('estimateUsd uses the shared price list, and unknown models are never cheap', () => {
+  assert.equal(estimateUsd('gemini-3.5-flash-lite', 1_000_000, 1_000_000), 2.8);
+  assert.equal(estimateUsd('no-such-model', 100_000, 100_000), 1.4);
 });

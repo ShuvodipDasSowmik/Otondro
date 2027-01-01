@@ -18,6 +18,7 @@ const STOP_WAIT_MS = 8000;
 const NO_AI_NEEDED = new Set(['BANK_JOINED', 'RUN_STARTED', 'RUN_ENDED']);
 
 const handlers = new Map(); // kind -> AI handler
+const sweepHandlers = [];
 const running = new Map(); // event id -> promise
 const retryAt = new Map(); // event id -> time
 let pumping = null;
@@ -29,6 +30,10 @@ export function onEvent(kind, handler) {
   if (handlers.has(kind)) throw new Error(`${kind} already has a handler`);
   handlers.set(kind, handler);
 }
+
+// Called every few seconds for each run that is going on, with { id, run_id, seconds_per_minute }.
+// Nobody waits for it, so a slow check can't hold up the events.
+export const onSweep = (handler) => sweepHandlers.push(handler);
 
 // The lane is read from the current data: a message moves into its case's lane as soon as it is linked,
 // even while it is still being handled. Sorting by n keeps a run in order and lets two runs take turns.
@@ -153,6 +158,9 @@ async function lookAfter(run, { restarted }) {
     if (run.seconds_per_minute && !cityNow(run.id)) await syncClock(run);
     await settleUnclearActions(run.id);
     await refreshStartingFreezes(run.id, run.run_id);
+    for (const handler of sweepHandlers) {
+      handler(run).catch((err) => console.error(`checking ${run.run_id}: ${maskText(err.message)}`));
+    }
   } catch (err) {
     if (err.code === 'RUN_NOT_FOUND') {
       // The city started again and forgot this run.

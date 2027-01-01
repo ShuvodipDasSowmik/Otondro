@@ -14,6 +14,7 @@ const schema = z.object({
   CITY_URL: z.url().transform((u) => u.replace(/\/+$/, '')),
   CITY_KEY: z.string().default(''),
   CITY_SOURCE: z.enum(['test_runner', 'evaluator']).default('test_runner'),
+  PIPELINE: z.enum(['on', 'off']).default('off'),
   ADMIN_EMAIL: z.string().optional(),
   ADMIN_PASSWORD: z.string().optional(),
   ADMIN_NAME: z.string().default('Admin'),

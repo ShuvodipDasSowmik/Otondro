@@ -3,16 +3,10 @@
 import { z } from 'zod';
 import { config } from '../config.js';
 import { query } from '../db.js';
+import { costUsd } from './llmCosts.js';
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 const MAX_CONCURRENT = 4;
-
-// USD per 1M tokens. These are estimates; override per model id with GEMINI_PRICES_JSON.
-const TIER_PRICES = {
-  light: { in: 0.1, out: 0.4 },
-  medium: { in: 0.1, out: 0.4 },
-  heavy: { in: 1.25, out: 10 },
-};
 
 const modelFor = (tier) =>
   ({
@@ -41,11 +35,10 @@ function priceOverride(model) {
   }
 }
 
+// Prices are in llmCosts.js. GEMINI_PRICES_JSON replaces them for one model id.
 export function estimateUsd(model, tokensIn, tokensOut) {
-  // An unknown model is priced as heavy, so cost is never understated.
-  const tier = Object.keys(TIER_PRICES).find((t) => modelFor(t) === model) ?? 'heavy';
-  const price = priceOverride(model) ?? TIER_PRICES[tier];
-  return (tokensIn * price.in + tokensOut * price.out) / 1_000_000;
+  const price = priceOverride(model);
+  return price ? (tokensIn * price.in + tokensOut * price.out) / 1_000_000 : costUsd(model, tokensIn, tokensOut);
 }
 
 let active = 0;
@@ -89,23 +82,28 @@ async function post(model, key, body, timeoutMs) {
 
 async function logCall({ runPk, caseId, stage, model, tokensIn, tokensOut, usd, latencyMs, ok }) {
   try {
-    await query(
+    const { rows } = await query(
       `INSERT INTO llm_calls (run_pk, case_id, stage, model, tokens_in, tokens_out, usd, latency_ms, ok)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
       [runPk, caseId, stage, model, tokensIn, tokensOut, usd, latencyMs, ok],
     );
     if (caseId && usd > 0) {
       await query('UPDATE cases SET cost_usd = cost_usd + $1, updated_at = now() WHERE id = $2', [usd, caseId]);
     }
+    return rows[0].id;
   } catch (err) {
     console.error('llm cost log failed:', err.message);
+    return null;
   }
 }
 
 const toApiPart = (part) =>
   part.pdfBase64 ? { inlineData: { mimeType: 'application/pdf', data: part.pdfBase64 } } : { text: part.text };
 
-/** Returns { data, usage: { tokensIn, tokensOut, usd, model, latencyMs } }. Usage covers all attempts. */
+/**
+ * Returns { data, usage: { tokensIn, tokensOut, usd, model, latencyMs, callIds } }. Usage covers all attempts.
+ * callIds: for attachLlmCalls, when the call was made before its case was opened.
+ */
 export async function generateJson({
   tier,
   system,
@@ -126,7 +124,7 @@ export async function generateJson({
   const userTurn = { role: 'user', parts: parts.map(toApiPart) };
   let contents = [userTurn];
   let key = config.GEMINI_API_KEY;
-  const usage = { tokensIn: 0, tokensOut: 0, usd: 0, model, latencyMs: 0 };
+  const usage = { tokensIn: 0, tokensOut: 0, usd: 0, model, latencyMs: 0, callIds: [] };
   const started = Date.now();
   let failure = 'unknown error';
 
@@ -183,7 +181,8 @@ export async function generateJson({
     usage.tokensIn += tokensIn;
     usage.tokensOut += tokensOut;
     usage.usd += usd;
-    await logCall({ runPk, caseId, stage, model, tokensIn, tokensOut, usd, latencyMs: Date.now() - t0, ok });
+    const callId = await logCall({ runPk, caseId, stage, model, tokensIn, tokensOut, usd, latencyMs: Date.now() - t0, ok });
+    if (callId) usage.callIds.push(callId);
 
     if (ok) {
       usage.latencyMs = Date.now() - started;
