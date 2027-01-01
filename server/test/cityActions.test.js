@@ -122,6 +122,19 @@ test('a release that is refused because it already worked counts as done', async
   assert.equal((await actionOf(caseId, 'RELEASE_FREEZE'))[0].status, 'done');
 });
 
+test('a request refused because the freeze had ended: our records no longer call it active', async () => {
+  const { runId, runPk, caseId } = await caseInNewRun();
+  city.freezes.set('FZ-8', { freeze_id: 'FZ-8', account_id: 'NB-4471', amount: 5, kind: 'TEMPORARY', status: 'LAPSED' });
+  await query(
+    `INSERT INTO freezes (run_pk, case_id, bank_id, account_id, amount, kind, status, city_freeze_id)
+     VALUES ($1, $2, 'NEON', 'NB-4471', 5, 'TEMPORARY', 'ACTIVE', 'FZ-8')`, [runPk, caseId]);
+  const row = await actions.startAction(caseId, { type: 'CONFIRM_FREEZE', freeze_id: 'FZ-8', basis: 'DOC-1', evidence: [] }, 'confirm:1');
+  await send({ run_id: runId, n: 2, kind: 'ACTION_RESULT', action_id: row.city_action_id, result: { status: 'REJECTED', reason: 'FREEZE_ENDED' } });
+  await settled(runId, 2);
+  assert.equal((await actionOf(caseId, 'CONFIRM_FREEZE'))[0].reason, 'FREEZE_ENDED');
+  assert.equal((await freezesOf(caseId))[0].status, 'LAPSED');
+});
+
 test('a refused freeze keeps its reason, and a clear no is not repeated', async () => {
   const { runId, caseId } = await caseInNewRun();
   const row = await actions.startAction(caseId, freezeAction, 'freeze:1');

@@ -11,7 +11,7 @@ import { builtIn } from './runEvents.js';
 
 const MAX_AT_ONCE = 6;
 const MAX_ATTEMPTS = 3;
-const MAX_ATTEMPTS_OUTAGE = 60; // about 15 minutes: a bank or the AI that is down comes back, and a lost message does not
+const MAX_ATTEMPTS_OUTAGE = 60; // about 15 minutes: a bank, the AI or the database that is down comes back, and a lost message does not
 const RETRY_WAIT_MS = 1000;
 const LONGEST_WAIT_MS = 15_000;
 const SWEEP_MS = 10_000;
@@ -22,6 +22,7 @@ const NO_AI_NEEDED = new Set(['BANK_JOINED', 'RUN_STARTED', 'RUN_ENDED']);
 const handlers = new Map(); // kind -> AI handler
 const running = new Map(); // event id -> promise
 const retryAt = new Map(); // event id -> time
+const unsaved = new Set(); // events still 'processing' in the database, because saving their failure failed too
 const sweepTasks = new Map(); // fn -> ids of the runs it is still busy with
 let pumping = null;
 let pumpAgain = false;
@@ -70,6 +71,11 @@ const QUEUE = `
   ORDER BY e.n, e.id`;
 
 async function startReadyEvents() {
+  if (unsaved.size) {
+    const ids = [...unsaved];
+    await query(`UPDATE events SET status = 'new' WHERE id = ANY($1::bigint[]) AND status = 'processing'`, [ids]);
+    ids.forEach((id) => unsaved.delete(id));
+  }
   const { rows } = await query(QUEUE, [cityFp]);
   const busyLanes = new Set(rows.filter((e) => e.status === 'processing' || running.has(e.id)).map((e) => e.lane));
   for (const { id, status, lane } of rows) {
@@ -123,7 +129,10 @@ async function handle(id) {
     if (handler) for (const context of contexts) await handler(event, context);
     await finishEvent(id, handler || NO_AI_NEEDED.has(event.kind) ? 'done' : 'skipped');
   } catch (err) {
-    await handleFailure(id, event, ctx, err).catch((dbErr) => console.error('could not save a failure:', dbErr.message));
+    await handleFailure(id, event, ctx, err).catch((dbErr) => {
+      console.error('could not save a failure:', dbErr.message);
+      unsaved.add(id); // or it would block its case until the next restart
+    });
   }
 }
 
@@ -132,7 +141,12 @@ async function finishEvent(id, status, error = null) {
   retryAt.delete(id);
 }
 
-const isOutage = (err) => ['busy', 'unclear'].includes(err.group) || ['ML_UNAVAILABLE', 'LLM_FAILED'].includes(err.code);
+// No connection to the database, or it is shutting down or starting. pg gives some of these no code.
+const isDbAway = ({ code = '', message = '' }) =>
+  /^(ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|08|57P0[1-3]|53300)/.test(code)
+  || /Connection terminated|timeout exceeded when trying to connect|connection error and is not queryable/.test(message);
+const isOutage = (err) =>
+  ['busy', 'unclear'].includes(err.group) || ['ML_UNAVAILABLE', 'LLM_FAILED'].includes(err.code) || isDbAway(err);
 
 async function handleFailure(id, event, ctx, err) {
   const detail = maskText(`${event?.kind ?? 'event'}: ${err.code ?? err.name}: ${err.message}`);

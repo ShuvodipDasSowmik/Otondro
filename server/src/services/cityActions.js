@@ -368,6 +368,12 @@ async function finish(row, cityResult, cityAt) {
       await saveFreezeAnswer(db, row, result, freeze);
     } else if (accepted) {
       await updateFreeze(db, row, freeze);
+    } else if (result.reason === 'FREEZE_ENDED') { // its FREEZE_LAPSED event may still be on the way
+      await db.query(
+        `UPDATE freezes SET status = 'LAPSED', updated_at = now()
+         WHERE run_pk = $1 AND city_freeze_id = $2 AND status NOT IN ('LAPSED','RELEASED')`,
+        [row.run_pk, row.request.freeze_id],
+      );
     }
     await addStep(row.case_id, {
       actor: 'result', title: titleOf(row.request), result: result.status ?? 'DONE',
