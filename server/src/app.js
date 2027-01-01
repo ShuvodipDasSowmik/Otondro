@@ -12,6 +12,7 @@ import bankDocumentRoutes from './routes/bankDocuments.js';
 import bankPortalRoutes from './routes/bankPortal.js';
 import bankRoutes from './routes/banks.js';
 import eventRoutes from './routes/events.js';
+import mlDemoRoutes from './routes/mlDemo.js';
 
 const clientDist = fileURLToPath(new URL('../../client/dist', import.meta.url));
 
@@ -39,6 +40,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/banks', bankRoutes);
 app.use('/api/bank/documents', bankDocumentRoutes);
 app.use('/api/bank', bankPortalRoutes);
+app.use('/api/admin/ml-demo', mlDemoRoutes); // synthetic illustration, never writes
 app.use('/api/admin', adminRoutes);
 app.use('/api', notFound);
 

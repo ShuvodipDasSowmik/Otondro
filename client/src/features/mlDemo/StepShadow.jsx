@@ -2,6 +2,7 @@ import { useState } from 'react'
 import Icon from '../../components/Icon.jsx'
 import Toggle from '../../components/Toggle.jsx'
 import { bnProps, cityTime } from '../cases/format.js'
+import { Concepts, Stage } from './Concept.jsx'
 import { percent, Segmented, StepHeader } from './parts.jsx'
 import { CASES, predictSample } from './sampleData.js'
 
@@ -89,9 +90,12 @@ export default function StepShadow() {
         <Segmented label="Sample case" options={CASES.map((c) => [c.id, c.label])} value={id} onChange={setId} />
         <Toggle label="Show the shadow note" checked={shown} onChange={setShown} />
       </div>
+      <Stage n={[1, 5]}>
       <ol aria-label="Sample case timeline" className="relative ms-3 max-w-2xl space-y-6 border-s border-rule-strong">
         {item.steps.map((s) => <Step key={`${item.id}-${s.id}`} step={s} note={shown && s.id === item.decisionId && <ShadowNote pattern={item.pattern} />} />)}
       </ol>
+      </Stage>
+      <Concepts ids={['logistic']} className="mt-6 max-w-2xl" />
       <p className="mt-6 max-w-[68ch] text-sm text-ink-muted">
         Suggested for a real portal: show the note only after the officer has reviewed the decision, so the guess does not steer the label the model later learns from.
       </p>

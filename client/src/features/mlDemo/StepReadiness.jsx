@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import DataTable from '../../components/DataTable.jsx'
 import Icon from '../../components/Icon.jsx'
 import TargetProgress from '../corrections/TargetProgress.jsx'
-import { panel, StepHeader } from './parts.jsx'
+import { Concepts, Stage } from './Concept.jsx'
+import { MiniTable, panel, StepHeader } from './parts.jsx'
 import { BANKS, COUNTS, CRITERIA, TARGETS, WEEKS } from './sampleData.js'
 
 const LOW = 50
@@ -52,12 +52,7 @@ function Agreement() {
   )
 }
 
-const number = (index, key, header) => ({ key, header, align: 'end', render: (r) => <span className="font-mono">{r[index]}</span> })
-const bankColumns = [
-  { key: 'bank', header: 'Bank', render: (r) => r[0] },
-  number(1, 'reviewed', 'Reviewed'),
-  number(2, 'wrong', 'Marked wrong'),
-]
+const bankColumns = ['Bank', 'Reviewed', 'Marked wrong'].map((header, i) => [header, (r) => <span className={i ? 'font-mono' : undefined}>{r[i]}</span>])
 
 export default function StepReadiness() {
   return (
@@ -66,21 +61,24 @@ export default function StepReadiness() {
         Agreement means the shadow model’s guess matched the officer’s verdict, guessed before the officer reviewed. Officers choose what to review, so even this is not a fair sample of all decisions.
       </StepHeader>
       <div className="grid items-start gap-5 lg:grid-cols-2">
+        <Stage n={[6]}>
         <section aria-label="Agreement with officers over time" className={panel}>
           <h3 className="font-semibold">Agreement with officers <span className="font-normal text-ink-muted">(sample)</span></h3>
           <Agreement />
           <p className="mt-3 text-sm">It is barely above the dashed line. Most reviews say “right”, so a high percentage alone proves nothing.</p>
         </section>
+        </Stage>
         <section aria-label="Labels collected" className="min-w-0 space-y-4">
           <div className={panel}>
             <h3 className="font-semibold">Labels collected <span className="font-normal text-ink-muted">(sample)</span></h3>
             <p className="mt-1 mb-3 text-sm text-ink-muted">{COUNTS.decisions} AI decisions, {COUNTS.decisions - COUNTS.reviewed} not reviewed. Those are not labels.</p>
             <TargetProgress counts={COUNTS} targets={TARGETS} />
           </div>
-          <DataTable stack={false} className="[&_table]:min-w-0" label="Labels by bank, sample" columns={bankColumns} rows={BANKS} rowKey={(r) => r[0]} />
+          <MiniTable label="Labels by bank, sample" columns={bankColumns} rows={BANKS} />
         </section>
       </div>
-      <section aria-label="Go-live criteria" className={`mt-5 ${panel}`}>
+      <Stage n={[7]} className="mt-5">
+      <section aria-label="Go-live criteria" className={panel}>
         <h3 className="font-semibold">Before it may influence anything</h3>
         <p className="mt-1 text-sm text-ink-muted">All must be met. In this sample: 0 of {CRITERIA.length}.</p>
         <ul className="mt-3 divide-y divide-rule text-sm">
@@ -92,7 +90,9 @@ export default function StepReadiness() {
             </li>
           ))}
         </ul>
+        <Concepts ids={['interval']} className="mt-4" />
       </section>
+      </Stage>
     </>
   )
 }

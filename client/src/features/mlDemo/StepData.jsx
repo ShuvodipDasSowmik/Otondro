@@ -4,6 +4,7 @@ import Icon from '../../components/Icon.jsx'
 import { pillClass } from '../cases/CaseParts.jsx'
 import { bnProps } from '../cases/format.js'
 import { formatTaka } from '../documents/format.js'
+import { Concepts, Stage } from './Concept.jsx'
 import { panel, StepHeader } from './parts.jsx'
 import { columnsOf, DECISIONS, FIELDS, WORDS } from './sampleData.js'
 
@@ -75,6 +76,7 @@ export default function StepData() {
         The facts of the decision are the inputs. The officer’s verdict is the answer the model learns to predict. Pick a decision.
       </StepHeader>
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <Stage n={[2]}>
         <ul aria-label="Sample decisions" className="space-y-2">
           {DECISIONS.map((d) => (
             <li key={d.id}>
@@ -88,7 +90,11 @@ export default function StepData() {
             </li>
           ))}
         </ul>
-        <Row item={item} />
+        </Stage>
+        <Stage n={[3]}>
+          <Row item={item} />
+          <Concepts ids={['onehot']} className="mt-4" />
+        </Stage>
       </div>
     </>
   )
