@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import Alert from '../../components/Alert.jsx'
 import DataTable from '../../components/DataTable.jsx'
+import DiagramInfo from '../../components/DiagramInfo.jsx'
 import EmptyState from '../../components/EmptyState.jsx'
 import ErrorState from '../../components/ErrorState.jsx'
 import Skeleton from '../../components/Skeleton.jsx'
@@ -8,6 +9,7 @@ import { useAuth } from '../../features/auth/AuthContext.jsx'
 import { SourceCitation } from '../../features/cases/CaseParts.jsx'
 import { bnProps, caseRef } from '../../features/cases/format.js'
 import { byUrgency, FreezeState, heldTotal, isEnded, isHeld, isTemporary } from '../../features/cases/freezes.jsx'
+import { freezeFlow } from '../../features/diagrams/bankDiagrams.js'
 import { formatTaka, issuerName } from '../../features/documents/format.js'
 import { usePolling } from '../../hooks/usePolling.js'
 import { bankCases, bankFreezes } from '../../lib/api.js'
@@ -77,7 +79,10 @@ export default function BankFreezes() {
 
   return (
     <>
-      <h1 className="font-display text-3xl font-semibold tracking-tight text-balance">Freezes for {user.bank?.name}</h1>
+      <div className="flex items-center gap-2">
+        <h1 className="font-display text-3xl font-semibold tracking-tight text-balance">Freezes for {user.bank?.name}</h1>
+        <DiagramInfo diagram={freezeFlow} />
+      </div>
       {data?.freezes.length > 0 && <Totals freezes={data.freezes} bank={user.bank} />}
       {!data && error && <ErrorState className="mt-6" title="Couldn't load freezes" body={`${error.message} Freezes themselves are unaffected.`} onRetry={reload} retrying={loading} />}
       {!data && !error && <Skeleton className="mt-6" />}

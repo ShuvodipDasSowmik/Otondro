@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import Alert from '../../components/Alert.jsx'
 import Button from '../../components/Button.jsx'
 import { cx } from '../../components/cx.js'
+import DiagramInfo from '../../components/DiagramInfo.jsx'
 import EmptyState from '../../components/EmptyState.jsx'
 import ErrorState from '../../components/ErrorState.jsx'
 import Icon from '../../components/Icon.jsx'
@@ -13,6 +14,7 @@ import { CaseListSkeleton } from '../../features/cases/CaseSkeleton.jsx'
 import { caseRef } from '../../features/cases/format.js'
 import { temporaryByCase } from '../../features/cases/freezes.jsx'
 import { caseOrder, saveCaseOrder, seenCases, updatedSinceSeen } from '../../features/cases/seen.js'
+import { caseFlow } from '../../features/diagrams/caseDiagrams.js'
 import { formatTaka } from '../../features/documents/format.js'
 import { PAGE_SIZE } from '../../hooks/usePaged.js'
 import { usePolling } from '../../hooks/usePolling.js'
@@ -148,7 +150,10 @@ export default function BankCases() {
     <>
       <div className="flex flex-wrap items-end gap-4">
         <div>
-          <h1 className="font-display text-3xl font-semibold tracking-tight text-balance">Cases involving {user.bank?.name}</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="font-display text-3xl font-semibold tracking-tight text-balance">Cases involving {user.bank?.name}</h1>
+            <DiagramInfo diagram={caseFlow} />
+          </div>
           {data && (
             <p className="mt-1 text-ink-muted" role="status">
               {data.runId

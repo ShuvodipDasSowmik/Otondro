@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import Alert from '../../components/Alert.jsx'
 import Button from '../../components/Button.jsx'
+import DiagramInfo from '../../components/DiagramInfo.jsx'
 import EmptyState from '../../components/EmptyState.jsx'
 import ErrorState from '../../components/ErrorState.jsx'
 import Icon from '../../components/Icon.jsx'
@@ -17,6 +18,7 @@ import MoneyMap from '../../features/cases/MoneyMap.jsx'
 import { caseOrder, markSeen, saveCaseOrder } from '../../features/cases/seen.js'
 import { isKey } from '../../features/cases/steps.js'
 import Timeline from '../../features/cases/Timeline.jsx'
+import { decisionFlow, messageFlow, moneyTrace, privacy } from '../../features/diagrams/caseDiagrams.js'
 import ReviewControl from '../../features/corrections/ReviewControl.jsx'
 import { usePolling } from '../../hooks/usePolling.js'
 import { bankCase } from '../../lib/api.js'
@@ -24,6 +26,7 @@ import { bankCase } from '../../lib/api.js'
 const tabIds = ['timeline', 'map', 'messages', 'report']
 const isOpen = (data) => data.case.status !== 'closed'
 const asideCard = 'rounded-card border border-rule bg-surface p-4 text-sm break-words'
+const diagrams = { timeline: decisionFlow, map: moneyTrace, messages: messageFlow }
 
 // The router shows another tab a little after the click, so the jump waits for the render that holds its target.
 function useReveal() {
@@ -151,6 +154,7 @@ function Case({ caseId }) {
           </div>
           {tabIds.filter((id) => visited.has(id)).map((id) => (
             <div key={id} role="tabpanel" id={`case-panel-${id}`} aria-labelledby={`case-tab-${id}`} tabIndex={-1} hidden={id !== tab} className="mt-4 scroll-mt-16">
+              {diagrams[id] && <div className="mb-1 flex justify-end"><DiagramInfo diagram={diagrams[id]} /></div>}
               {panels[id]()}
             </div>
           ))}
@@ -160,7 +164,10 @@ function Case({ caseId }) {
             <LinkedCases links={links} className={asideCard} />
             {visibility.hiddenFields.length > 0 && (
               <section className={asideCard}>
-                <h2 className="font-medium flex items-center gap-2"><Icon name="eye-off" />What {user.bank?.name} can see</h2>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-medium flex items-center gap-2"><Icon name="eye-off" />What {user.bank?.name} can see</h2>
+                  <DiagramInfo diagram={privacy} />
+                </div>
                 <p className="mt-1 text-ink-muted">{visibility.reason}</p>
               </section>
             )}

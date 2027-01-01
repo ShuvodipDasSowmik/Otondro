@@ -2,10 +2,12 @@ import { useState } from 'react'
 import Alert from '../../components/Alert.jsx'
 import Button from '../../components/Button.jsx'
 import Card from '../../components/Card.jsx'
+import DiagramInfo from '../../components/DiagramInfo.jsx'
 import EmptyState from '../../components/EmptyState.jsx'
 import ErrorState from '../../components/ErrorState.jsx'
 import Skeleton from '../../components/Skeleton.jsx'
 import { formatCount, sourceName } from '../../features/admin/format.js'
+import { serverMap } from '../../features/diagrams/adminDiagrams.js'
 import { useAsync } from '../../hooks/useAsync.js'
 import { adminSettings, testCity } from '../../lib/api.js'
 
@@ -73,7 +75,10 @@ export default function AdminSettings() {
             ]} />
             <ConnectionTest source={data.citySource} />
           </Card>
-          <h2 className="mt-8 font-display text-xl font-semibold">How the system runs</h2>
+          <div className="mt-8 flex items-center gap-2">
+            <h2 className="font-display text-xl font-semibold">How the system runs</h2>
+            <DiagramInfo diagram={serverMap} />
+          </div>
           <div className="mt-3 border-y border-rule">
             <Rows rows={[
               ['Case pipeline', data.pipeline === 'on' ? 'On' : 'Off'],

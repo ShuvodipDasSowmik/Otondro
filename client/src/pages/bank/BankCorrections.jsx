@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { cx } from '../../components/cx.js'
+import DiagramInfo from '../../components/DiagramInfo.jsx'
 import EmptyState from '../../components/EmptyState.jsx'
 import ErrorState from '../../components/ErrorState.jsx'
 import Icon from '../../components/Icon.jsx'
@@ -10,6 +11,7 @@ import { pillClass } from '../../features/cases/CaseParts.jsx'
 import { bnProps, caseRef } from '../../features/cases/format.js'
 import { effects, isMigrationPending, MIGRATION_BODY, MIGRATION_TITLE, reasonLabels, shouldHaveLabels } from '../../features/corrections/labels.js'
 import TargetProgress from '../../features/corrections/TargetProgress.jsx'
+import { correctionFlow } from '../../features/diagrams/bankDiagrams.js'
 import { formatDate, humanize, plural } from '../../features/documents/format.js'
 import { PAGE_SIZE, usePaged } from '../../hooks/usePaged.js'
 import { useAsync } from '../../hooks/useAsync.js'
@@ -101,7 +103,10 @@ export default function BankCorrections() {
 
   return (
     <>
-      <h1 className="font-display text-3xl font-semibold tracking-tight">Corrections</h1>
+      <div className="flex items-center gap-2">
+        <h1 className="font-display text-3xl font-semibold tracking-tight">Corrections</h1>
+        <DiagramInfo diagram={correctionFlow} />
+      </div>
       <p className="mt-2 max-w-[62ch] text-ink-muted">What your officers marked wrong. Later similar cases of your bank use it as guidance; it never permits a freeze the bank’s rules don’t.</p>
       {pending ? (
         <EmptyState className="mt-6" icon="clock" title={MIGRATION_TITLE} body={MIGRATION_BODY} />

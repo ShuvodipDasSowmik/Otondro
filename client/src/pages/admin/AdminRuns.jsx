@@ -1,6 +1,7 @@
 import Alert from '../../components/Alert.jsx'
 import Card from '../../components/Card.jsx'
 import DataTable from '../../components/DataTable.jsx'
+import DiagramInfo from '../../components/DiagramInfo.jsx'
 import EmptyState from '../../components/EmptyState.jsx'
 import ErrorState from '../../components/ErrorState.jsx'
 import Skeleton from '../../components/Skeleton.jsx'
@@ -8,6 +9,7 @@ import StatusPill from '../../components/StatusPill.jsx'
 import FailureLog from '../../features/admin/FailureLog.jsx'
 import { formatCount, formatUsd, localTime, sourceName } from '../../features/admin/format.js'
 import { cityTime } from '../../features/cases/format.js'
+import { failureFlow } from '../../features/diagrams/adminDiagrams.js'
 import { usePolling } from '../../hooks/usePolling.js'
 import { adminActivity, adminRuns } from '../../lib/api.js'
 
@@ -85,7 +87,10 @@ export default function AdminRuns() {
 
   return (
     <>
-      <h1 className="font-display text-3xl font-semibold tracking-tight">Runs and failures</h1>
+      <div className="flex items-center gap-2">
+        <h1 className="font-display text-3xl font-semibold tracking-tight">Runs and failures</h1>
+        <DiagramInfo diagram={failureFlow} />
+      </div>
       {!data && error && <ErrorState className="mt-6" title="Couldn't load runs" body={`${error.message} Records are not lost; try again.`} onRetry={reload} retrying={loading} />}
       {!data && !error && <Skeleton className="mt-6" />}
       {data && error && <Alert tone="warning" className="mt-4">Couldn't refresh. Showing the last list; trying again shortly.</Alert>}

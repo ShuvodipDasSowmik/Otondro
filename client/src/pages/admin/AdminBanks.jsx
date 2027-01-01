@@ -3,12 +3,14 @@ import { useOutletContext } from 'react-router-dom'
 import Alert from '../../components/Alert.jsx'
 import Button from '../../components/Button.jsx'
 import DataTable from '../../components/DataTable.jsx'
+import DiagramInfo from '../../components/DiagramInfo.jsx'
 import EmptyState from '../../components/EmptyState.jsx'
 import ErrorState from '../../components/ErrorState.jsx'
 import Modal from '../../components/Modal.jsx'
 import Skeleton from '../../components/Skeleton.jsx'
 import StatusPill from '../../components/StatusPill.jsx'
 import { useToast } from '../../components/Toast.jsx'
+import { bankAccess } from '../../features/diagrams/adminDiagrams.js'
 import { approveBank, approveOfficer, rejectOfficer, suspendBank } from '../../lib/api.js'
 
 export default function AdminBanks() {
@@ -101,7 +103,10 @@ export default function AdminBanks() {
 
   return (
     <>
-      <h1 className="font-display text-3xl font-semibold tracking-tight">Banks</h1>
+      <div className="flex items-center gap-2">
+        <h1 className="font-display text-3xl font-semibold tracking-tight">Banks</h1>
+        <DiagramInfo diagram={bankAccess} />
+      </div>
       <p className="mt-2 max-w-[68ch] text-ink-muted">Suspending a bank closes its portal only. The AI keeps handling every case that involves it.</p>
 
       {!data && error && <ErrorState className="mt-6" title="Couldn't load banks" body="The server didn't answer. No bank's status changed." onRetry={reload} retrying={loading} />}

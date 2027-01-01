@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import Alert from '../../components/Alert.jsx'
+import DiagramInfo from '../../components/DiagramInfo.jsx'
 import Drawer from '../../components/Drawer.jsx'
 import EmptyState from '../../components/EmptyState.jsx'
 import ErrorState from '../../components/ErrorState.jsx'
 import Skeleton from '../../components/Skeleton.jsx'
 import Tabs from '../../components/Tabs.jsx'
 import { useAuth } from '../../features/auth/AuthContext.jsx'
+import { bankRules, ruleChange } from '../../features/diagrams/bankDiagrams.js'
 import DocumentDetail from '../../features/documents/DocumentDetail.jsx'
 import DocumentList from '../../features/documents/DocumentList.jsx'
 import { useAsync } from '../../hooks/useAsync.js'
@@ -33,14 +35,20 @@ export default function BankDocuments() {
 
   return (
     <>
-      <h1 className="font-display text-3xl font-semibold tracking-tight">{user.bank?.name}'s documents</h1>
+      <div className="flex items-center gap-2">
+        <h1 className="font-display text-3xl font-semibold tracking-tight">{user.bank?.name}'s documents</h1>
+        <DiagramInfo diagram={bankRules} />
+      </div>
       <p className="mt-2 max-w-[68ch] text-ink-muted">
         Read only: your bank can read these documents but can't change them. These decide what can be frozen; notices can never allow a freeze. If a document and the bank's API disagree, the system follows the API.
       </p>
       {withdrawn.length > 0 && (
-        <Alert tone="warning" icon="refresh" className="mt-4">
-          Withdrawn by a rule change: <span className="font-mono break-words">{withdrawn.map((d) => d.id).join(', ')}</span>
-        </Alert>
+        <div className="mt-4 flex items-center gap-2">
+          <Alert tone="warning" icon="refresh" className="min-w-0 flex-1">
+            Withdrawn by a rule change: <span className="font-mono break-words">{withdrawn.map((d) => d.id).join(', ')}</span>
+          </Alert>
+          <DiagramInfo diagram={ruleChange} />
+        </div>
       )}
 
       {!data && error && <ErrorState className="mt-5" title="Couldn't load documents" body="The prepared library didn't load. Decisions still use the server's copy." onRetry={reload} retrying={loading} />}
