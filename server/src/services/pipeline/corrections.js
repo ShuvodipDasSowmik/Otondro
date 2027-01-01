@@ -266,7 +266,11 @@ export function applyCorrectionGuidance(plan, matches, verdict) {
   if (applied.some((m) => m.effect === 'URGENCY')) plan.urgent = true;
   if (applied.some((m) => m.effect === 'CAUTION')) {
     doubt('An officer correction of a similar case asks for caution.');
-    if (verdict === 'THEFT' || verdict === 'RELEASE') return 'UNSURE';
+    if (verdict === 'THEFT' || verdict === 'RELEASE') {
+      // Only the story is doubted: the bank rule's complete confirm proof still lets a freeze become permanent.
+      plan.cautionCapped = true;
+      return 'UNSURE';
+    }
   }
   return verdict;
 }
@@ -274,7 +278,7 @@ export function applyCorrectionGuidance(plan, matches, verdict) {
 // ---------- The timeline ----------
 
 const IN_WORDS = {
-  CAUTION: 'Handled more carefully: nothing permanent while unsure, and more proof is asked for.',
+  CAUTION: 'Handled more carefully: more proof is asked for, and a freeze becomes permanent only once the bank rule\'s full proof is in.',
   URGENCY: 'Marked urgent: the account is watched and missing proof is asked for at once. Bank rules still decide what can be frozen.',
   NOTE: 'Shown to the AI judge and the officer only. No step changes because of it.',
 };

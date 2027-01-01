@@ -374,3 +374,16 @@ test('the ML matcher adds its words, sees only this bank, and may be down', asyn
     config.ML_SERVER_URL = mlUrl;
   }
 });
+
+// Caution doubts the story, not the proof: it caps the verdict, and marks the plan so that the bank rule's
+// complete confirm proof can still make a temporary freeze permanent (decide checks plan.cautionCapped).
+test('caution caps the verdict but lets complete confirm proof through', async () => {
+  const { applyCorrectionGuidance } = await import('../src/services/pipeline/corrections.js');
+  const plan = { doubts: [] };
+  const verdict = applyCorrectionGuidance(plan, [{ id: 'c1', effect: 'CAUTION' }], 'THEFT');
+  assert.equal(verdict, 'UNSURE');
+  assert.equal(plan.cautionCapped, true);
+  const plain = { doubts: [] };
+  assert.equal(applyCorrectionGuidance(plain, [], 'THEFT'), 'THEFT');
+  assert.equal(plain.cautionCapped, undefined);
+});

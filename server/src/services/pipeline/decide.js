@@ -575,7 +575,9 @@ async function theft(file, plan, sheets, judge) {
       if (unsure || plan.urgent) watch(file, plan, candidate.holder.accountId);
     }
     for (const freeze of temporary) {
-      if (unsure) ask(file, plan, 'HOW_IT_HAPPENED'); // never permanent while unsure
+      // Never permanent on an unsure story. Under an officer's caution the doubt is the story only, so the rule's
+      // complete confirm proof (e.g. a police report) still confirms; confirmStep asks for whatever is missing.
+      if (unsure && !plan.cautionCapped) ask(file, plan, 'HOW_IT_HAPPENED');
       else confirmStep(file, plan, sheets, freeze);
     }
     if (plan.actions.length || plan.waiting || pending.length) return openPlan(plan, 'Waiting for answers before the next step.');
