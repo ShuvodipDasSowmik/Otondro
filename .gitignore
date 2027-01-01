@@ -41,3 +41,5 @@ Thumbs.db
 # Personal planning notes (shared directly, not through git)
 docs/build-order.md
 docs/personal/
+# Local problem statement copy
+/problemasitis.pdf
