@@ -17,9 +17,12 @@ export const Reading = z.object({
 });
 
 export const CaseFile = z.object({
-  caseId: z.string(), runPk: z.string(), runId: z.string(),
+  caseId: z.string(), runPk: z.string(), runId: z.string(), cityCaseId: z.string().optional(),
+  closed: z.boolean().optional(),         // a closed case can only have its freezes confirmed again after a rule change
   now: z.string(), runEndsAt: z.string().nullable(),
   kind: z.enum(['THEFT', 'RELEASE_REQUEST', 'UNKNOWN']),
+  duplicateOf: z.string().nullish(),      // a closed case about the same theft
+  traced: z.boolean().optional(),         // false: the tracing service did not answer yet, so no facts about money
   callers: z.array(z.object({
     messageId: z.string(), bankId: z.string(), customerId: z.string(), name: z.string(),
     accounts: z.array(z.string()), ownsAccount: z.boolean(), text: z.string(), reading: Reading,
@@ -30,9 +33,11 @@ export const CaseFile = z.object({
   holders: z.array(z.object({
     accountId: z.string(), bankId: z.string(), connected: z.boolean(),
     stolenArrived: z.number().int(), stillHere: z.number().int(),
+    freezeLimit: z.number().int().optional(), // most we may still ask for: counts the balance and freezes of every case
     traceRefs: z.array(z.string()),       // transfers that brought the money: the TX- evidence
     checked: z.boolean(),                 // looked up in this run: the account id counts as evidence
-    risk: z.record(z.string(), z.unknown()),  // accountAgeDays, simChangedHoursAgo, newPayers, movedOutWithinMinutes, dealtBefore, memos
+    risk: z.record(z.string(), z.unknown()),  // accountAgeDays, simChangedHoursAgo, newPayers, movedOutWithinMinutes, dealtBefore, memos,
+                                              // shop, and what the records suggest: involvement, factorsFor, factorsAgainst
   })),
   cashedOut: z.number().int(),
   releaseTarget: z.object({
@@ -49,6 +54,7 @@ export const CaseFile = z.object({
   linkedCases: z.array(z.object({ caseId: z.string(), accountId: z.string() })),
   corrections: z.array(z.object({ id: z.string(), reason: z.string(), kind: z.string(), matchedOn: z.array(z.string()) })), // O3
   deadlines: z.array(z.object({ kind: z.enum(['ANSWER', 'FREEZE_ENDS', 'RUN_ENDS']), at: z.string(), passed: z.boolean() })),
+  unsureAbout: z.array(z.string()).optional(), // doubts about the facts themselves
   costUsd: z.number(),
 });
 
@@ -62,6 +68,14 @@ export const Plan = z.object({
   actions: z.array(z.object({ key: z.string(), action: z.record(z.string(), z.unknown()) })),  // action = the city's body
   close: z.object({ outcome: z.string(), messageToCaller: z.string(), reportToBank: z.string(), evidence: z.array(z.string()) }).nullable(),
 });
+
+// Ask for a temporary freeze again this long before it should end. Early, because a request takes 6 minutes and we have
+// seen a bank end a freeze after 20 minutes that its own document gives 30.
+export const RENEW_BEFORE_MINUTES = 20;
+
+// City minutes after a question until we go on without the answer. 'Later' answers get more time.
+export const ANSWER_WAIT = 6;
+export const LATER_WAIT = 15;
 
 // Action keys: the same key never acts twice within a run (actions.idempotency_key).
 export const keys = {

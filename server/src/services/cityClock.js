@@ -14,12 +14,15 @@ export async function syncClock(run) {
   setClock(run.id, { at, secondsPerMinute: run.seconds_per_minute });
 }
 
+const toCityTime = (ms) => `${new Date(ms + CITY_OFFSET_MS).toISOString().slice(0, 19)}+06:00`;
+
+export const addMinutes = (cityTime, minutes) => toCityTime(Date.parse(cityTime) + minutes * 60_000);
+
 const cityMsNow = (clock) => clock.cityMs + ((Date.now() - clock.realMs) * 60) / clock.secondsPerMinute;
 
 export function cityNow(runPk) {
   const clock = clocks.get(runPk);
-  if (!clock) return null;
-  return `${new Date(cityMsNow(clock) + CITY_OFFSET_MS).toISOString().slice(0, 19)}+06:00`;
+  return clock ? toCityTime(cityMsNow(clock)) : null;
 }
 
 // Real milliseconds until a city time. Negative when it has passed, null when the clock isn't known.

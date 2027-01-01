@@ -3,12 +3,11 @@ import { test } from 'node:test';
 import { registerPipeline } from '../src/services/pipeline/index.js';
 import { coalesce, withCaseLock } from '../src/services/pipeline/locks.js';
 import { decide } from '../src/services/pipeline/decide.js';
-import { readMessage } from '../src/services/pipeline/readMessage.js';
-import { CaseFile, keys, Plan, Reading } from '../src/services/pipeline/types.js';
+import { CaseFile, keys, Plan } from '../src/services/pipeline/types.js';
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-test('a minimal CaseFile, and the stubs give a valid Reading and WAIT Plan', async () => {
+test('a minimal CaseFile gives a WAIT Plan', async () => {
   const file = {
     caseId: 'c1', runPk: 'r1', runId: 'R-1', now: '2027-01-01T10:00', runEndsAt: null, kind: 'UNKNOWN', callers: [],
     victim: { name: null, accountId: null }, stolenTransfers: [], stolenTotal: 0, holders: [], cashedOut: 0,
@@ -17,7 +16,6 @@ test('a minimal CaseFile, and the stubs give a valid Reading and WAIT Plan', asy
   };
   CaseFile.parse(file);
   assert.equal(Plan.parse(await decide(file)).decision.action, 'WAIT');
-  Reading.parse((await readMessage({}, {})).reading);
 });
 
 test('action keys', () => {

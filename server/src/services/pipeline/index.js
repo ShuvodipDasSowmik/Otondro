@@ -21,7 +21,10 @@ export function registerPipeline() {
   onEvent('CALLER_UPDATE', thenAdvance(onCallerUpdate)); // A: read the answer and any PDF, add evidence
   onEvent('TRANSFER_SEEN', thenAdvance(onInvestigationResult)); // A: extend the money trail
   onEvent('ACTION_RESULT', thenAdvance(onInvestigationResult)); // A: watch/ask/code results
-  onEvent('FREEZE_LAPSED', thenAdvance(onFreezeLapsed)); // B
+  onEvent('FREEZE_LAPSED', thenAdvance(async (event, ctx) => {
+    await onInvestigationResult(event, ctx); // A: the money can move again, so look where it is
+    return onFreezeLapsed(event, ctx); // B
+  }));
   onEvent('RULE_CHANGE', onRuleChange); // B: new rules, then advanceCase for the affected cases
   onSweep(checkDeadlines); // A: every 10 s for each active run
 }

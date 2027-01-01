@@ -136,6 +136,13 @@ onEvent('MESSAGE', async (event, ctx) => { ... })   // register once, at startup
 ### Look things up: `services/cityClient.js`
 `getTransfer(runId, ref)`, `getAccount(runId, id)`, `getAccountTransfers(runId, id, { from, to })`, `getRunFile(runId, fileId)` → `Buffer`, `getFreeze(runId, id)`, `listDocuments({ issuer })`, `listRunDocuments(runId, { issuer })`, `getDocumentFile(docId)` → `Buffer`. They throw `CityError` with the city's `code`, such as `ACCOUNT_NOT_FOUND`.
 
+### Follow stolen money: `services/investigation.js`
+`investigate({ runPk, runId, caseId, callerAccounts, reported, assess })` → the answer of `POST /analyze` (below), plus `notFound` (ids the city doesn't know) and `complete` (`false`: the trail is longer than we followed).
+- It does every look-up and adds our own freezes as `holds`. The caller of this function does nothing else.
+- If `suggestions` lists more payments that fit the caller's story, call it again with them added to `reported`.
+- Theft: `reported: ['TX-...']`. Release request: `assess: ['TX-...']`, the frozen payment. No transfer known: leave both out and read `suggestions`.
+- Throws `HttpError` 503 `ML_UNAVAILABLE` when the ML service doesn't answer twice. The failure is recorded (`ml_error`).
+
 ### Record: `services/caseRecords.js`
 | Function | Use |
 |---|---|

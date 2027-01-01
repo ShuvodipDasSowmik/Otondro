@@ -8,6 +8,7 @@ const PRICES = {
   'gemini-3.8-flash': [1.5, 7.5],
   'gemini-3-flash-preview': [0.5, 3],
   'gemini-3.1-pro-preview': [2, 12],
+  'gemini-4-neon': [3, 15],
 };
 const LONG_PROMPT = { model: 'gemini-3.1-pro-preview', above: 200_000, price: [4, 18] };
 

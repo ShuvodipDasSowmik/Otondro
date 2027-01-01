@@ -19,6 +19,9 @@ export const withCaseLock = keyedLock();
 /** Around "find or open a case" of a run. */
 export const withRunLock = keyedLock();
 
+/** Following the money of a case: events, files and deadlines can all ask for it. */
+export const withTraceLock = keyedLock();
+
 const queued = new Map(); // caseId -> promise of the advance that has not started yet
 
 /**
