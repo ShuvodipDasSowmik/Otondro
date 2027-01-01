@@ -11,7 +11,7 @@ import LearningCurve, { CurveTable } from '../../features/mlDemo/LearningCurve.j
 import { panel, percent } from '../../features/mlDemo/parts.jsx'
 import ReviewPanel from '../../features/mlDemo/ReviewPanel.jsx'
 import { useAsync } from '../../hooks/useAsync.js'
-import { adminReviewSummary, runMlDemo } from '../../lib/api.js'
+import { adminReviewSummary, adminShadowModel, runMlDemo } from '../../lib/api.js'
 
 const TARGETS = { reviewed: 738, wrong: 185, label: 'planning estimate, not a guarantee' }
 
@@ -89,10 +89,14 @@ export default function MlReviews() {
     return () => { document.title = before }
   }, [])
 
+  const [shadow, setShadow] = useState(null)
+
   async function load() {
     setRun((r) => ({ ...r, error: null, loading: true }))
     try {
-      setRun({ data: await runMlDemo(), error: null, loading: false })
+      const data = await runMlDemo()
+      setRun({ data, error: null, loading: false })
+      adminShadowModel().then(setShadow).catch(() => setShadow(null))
     } catch (e) {
       setRun((r) => ({ ...r, error: e, loading: false }))
     }
@@ -102,7 +106,7 @@ export default function MlReviews() {
     <div className="mx-auto w-full max-w-7xl">
       <div role="note" className="sticky top-0 z-20 -mx-4 flex gap-2 border-y border-warning/30 bg-warning-tint px-4 py-2 text-sm text-warning sm:mx-0 sm:rounded-card sm:border-x">
         <Icon name="alert" className="mt-0.5 size-4" />
-        <p><strong className="font-semibold">Synthetic reviews, in memory only.</strong> Not real officer reviews. Nothing is saved.</p>
+        <p><strong className="font-semibold">Synthetic reviews, in memory only.</strong> Not real officer reviews. The model trained on them is saved as the shadow model, marked "trained on synthetic reviews". It only logs predictions and never changes a decision.</p>
       </div>
       <div className="mt-5 flex flex-wrap items-start gap-3">
         <div className="me-auto min-w-0">
@@ -120,6 +124,17 @@ export default function MlReviews() {
           {error && <ErrorState className="mb-5" title="Couldn't train on the synthetic reviews" body={error.message} onRetry={load} retrying={loading} />}
           {data ? (
             <>
+              {data.stored && (
+                <section aria-label="Shadow model in use" className="mb-5 rounded-card border border-ai/30 bg-ai-tint p-4 text-sm">
+                  <p className="font-medium text-ai">Saved as the shadow model in use</p>
+                  <p className="mt-1 text-ink-muted">
+                    Model <span className="font-mono">{data.stored.modelId.slice(0, 8)}</span>, trained on synthetic reviews
+                    {data.stored.trainedAt && <> · {new Date(data.stored.trainedAt).toLocaleString('en-GB')}</>}.
+                    {shadow && <> Shadow logging is <strong className="font-semibold">{shadow.enabled ? 'on' : 'off'}</strong>
+                      {shadow.enabled ? `: ${shadow.recentPredictions?.length ?? 0} recent predictions on real decisions.` : ' (set SHADOW_MODEL=on to log predictions).'}</>}
+                  </p>
+                </section>
+              )}
               <ReviewPanel totals={data.reviews.totals} banks={data.reviews.byBank} targets={TARGETS} />
               <DemoResults data={data} />
             </>

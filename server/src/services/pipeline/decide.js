@@ -750,7 +750,7 @@ export async function decide(caseFile, options) {
 // Not awaited, and it gets copies: a shadow model can't change or delay a decision.
 function shadow(caseFile, decision) {
   Promise.resolve()
-    .then(() => observe(patternOf(caseFile, decision.action, { documentId: decision.documentId }), structuredClone(decision)))
+    .then(() => observe(patternOf(caseFile, decision.action, { documentId: decision.documentId }), structuredClone(decision), { caseId: caseFile.caseId }))
     .catch((err) => console.error('shadow model:', err.message));
 }
 

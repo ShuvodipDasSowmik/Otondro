@@ -1,6 +1,7 @@
 // Synthetic officer reviews, in memory only, fed to the real model code (pipeline/shadowModel.js).
 // The labels follow a rule invented below plus chance, so the results show that the code can learn a pattern.
 // They say nothing about real fraud cases or about how many real reviews would be needed.
+import { findModel, saveModel } from './pipeline/shadow.js';
 import { explain, plainFeature, predict, train } from './pipeline/shadowModel.js';
 
 const CURVE = [10, 20, 40, 80, 160, 320, 738];
@@ -126,12 +127,14 @@ function countsOf(rows) {
 }
 
 // Training blocks the thread, so other requests get a turn between the curve points.
+let trainedModel = null;
 const breathe = () => new Promise((resolve) => setImmediate(resolve));
 
 async function build() {
   const reviews = syntheticReviews(PLANNING_TARGET.reviewed, 42);
   const held = syntheticReviews(HELD_OUT, 9001); // a separate set the models never see
   const model = train(reviews, { iterations: ITERATIONS });
+  trainedModel = model;
   const learningCurve = [];
   for (const n of CURVE) {
     await breathe();
@@ -163,12 +166,23 @@ async function build() {
 }
 
 let cached = null;
+let stored = null;
 
-/** Deterministic, so computed once per process (a few seconds the first time). */
+/**
+ * Deterministic, so computed once per process (a few seconds the first time).
+ * The synthetic reviews stay here; the model trained on them is stored as the shadow model in use,
+ * marked as trained on synthetic reviews. The shadow model only logs predictions, it never decides.
+ */
 export async function runDemo() {
   cached ??= build().catch((err) => {
     cached = null;
     throw err;
   });
-  return cached;
+  const result = await cached;
+  // Same seed, same model: reuse the stored one after a restart instead of saving it again.
+  stored ??= findModel('synthetic_reviews').then((found) => found ?? saveModel(trainedModel, 'synthetic_reviews')).catch((err) => {
+    stored = null;
+    throw err;
+  });
+  return { ...result, stored: await stored };
 }
