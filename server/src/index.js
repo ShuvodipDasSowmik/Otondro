@@ -18,6 +18,11 @@ const server = app.listen(config.PORT, '0.0.0.0', (err) => {
   console.log(`server listening on port ${config.PORT}`);
   query('SELECT 1').catch((e) => console.error('database not reachable:', e.message)); // warm one connection
   startWhenReady();
+  // Synthetic reviews and the shadow model are prepared once at start, so the sample page answers at once.
+  import('./services/mlDemo.js')
+    .then(({ runDemo }) => runDemo())
+    .then(({ stored }) => console.log(`shadow model ready (${stored.source}, ${stored.modelId})`))
+    .catch((e) => console.error('shadow model not prepared:', e.message));
 });
 
 // The worker needs the database. Until that answers, events get no 200 and the city sends them again.

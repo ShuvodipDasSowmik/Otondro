@@ -45,14 +45,34 @@ export async function predict(pattern) {
 }
 
 /** Called after each decision, not awaited. Logs the prediction next to the decision's pattern. */
-export async function observe(pattern, decision) {
+export async function observe(pattern, decision, { caseId = null } = {}) {
   if (config.SHADOW_MODEL !== 'on') return;
   const result = await predict(pattern);
   if (!result) return;
   await query(
-    'INSERT INTO shadow_predictions (family, probability, model_id, pattern) VALUES ($1, $2, $3, $4::jsonb)',
-    [familyOfPattern(pattern), result.probability, result.modelId, JSON.stringify(pattern)],
+    'INSERT INTO shadow_predictions (case_id, family, probability, model_id, pattern) VALUES ($1, $2, $3, $4, $5::jsonb)',
+    [caseId, familyOfPattern(pattern), result.probability, result.modelId, JSON.stringify(pattern)],
   );
+}
+
+/** The newest stored model trained on `source`, or null. */
+export async function findModel(source) {
+  const { rows } = await query(
+    "SELECT id, trained_at FROM shadow_models WHERE stats->>'source' = $1 ORDER BY trained_at DESC LIMIT 1",
+    [source],
+  );
+  return rows[0] ? { modelId: rows[0].id, trainedAt: rows[0].trained_at, source } : null;
+}
+
+/** Stores a trained model as the one in use. `source` says what it was trained on (shown wherever it is used). */
+export async function saveModel(model, source) {
+  const { stats, ...params } = model;
+  const { rows } = await query(
+    "INSERT INTO shadow_models (family, params, stats) VALUES ('all', $1::jsonb, $2::jsonb) RETURNING id, trained_at",
+    [JSON.stringify(params), JSON.stringify({ ...stats, source })],
+  );
+  cache = null;
+  return { modelId: rows[0].id, trainedAt: rows[0].trained_at, source };
 }
 
 // ---------- Labels and training ----------
