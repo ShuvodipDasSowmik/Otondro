@@ -567,3 +567,58 @@ test('the judge hears how many thefts reached an account, and nothing about thos
   await run({ ...releaseFile({}, 8_000), linkedCases: linkTo({ accountId: 'BK-001' }) }, { sheets: releaseSheets, verdict: 'KEEP', calls });
   assert.equal(calls[1].facts.releaseTarget.otherTheftsReachedIt, 1);
 });
+
+// ---------- Money that went to a shop ----------
+
+const LEFT = /already left|সরিয়ে ফেলা/;
+const shopCase = (language = 'en', extra = {}) => {
+  const [owner] = caseFile().callers;
+  return caseFile({
+    holders: [holder({ freezeLimit: 0, risk: { shop: 'yes' } })],
+    callers: [{ ...owner, reading: { ...owner.reading, language } }],
+    asked: [{ info: 'HOW_IT_HAPPENED', messageId: 'MSG-1', status: 'AVAILABLE', since: NOW }],
+    evidence: [statement],
+    ...extra,
+  });
+};
+const runEnded = { deadlines: [{ kind: 'RUN_ENDS', at: NOW, passed: true }] };
+
+test('a theft paid to a shop closes with the shop message and goes to an officer', async () => {
+  for (const [language, words] of [['en', /shop or merchant account.*officer must review/], ['bn', /মার্চেন্ট অ্যাকাউন্টে.*পর্যালোচনা/]]) {
+    for (const verdict of ['THEFT', 'UNSURE']) {
+      clearJudgements();
+      const plan = await run(shopCase(language), { verdict });
+      assert.equal(plan.close.outcome, 'LOST');
+      assert.match(plan.close.messageToCaller, words);
+      assert.doesNotMatch(plan.close.messageToCaller, LEFT);
+      assert.doesNotMatch(plan.close.messageToCaller, /BK-100/);
+      assert.match(plan.close.reportToBank, /merchant account: BK-100 .*Not frozen by design; needs officer review/);
+      assert.ok(plan.decision.unsureAbout.includes('The money is with a shop: an officer must review it.'));
+    }
+  }
+});
+
+test('no theft at a shop is rejected with the shop wording', async () => {
+  for (const [language, words] of [['en', /did not show a theft.*officer must review/], ['banglish', /চুরির প্রমাণ পাওয়া যায়নি.*পর্যালোচনা/]]) {
+    clearJudgements();
+    const plan = await run(shopCase(language), { verdict: 'NOT_THEFT' });
+    assert.equal(plan.close.outcome, 'REJECTED');
+    assert.match(plan.close.messageToCaller, words);
+    assert.doesNotMatch(plan.close.messageToCaller, /enough to hold|যথেষ্ট প্রমাণ/);
+  }
+});
+
+test('at the end of the run a shop payment gets the shop message too', async () => {
+  const plan = await run(shopCase('en', runEnded));
+  assert.equal(plan.close.outcome, 'LOST');
+  assert.match(plan.close.messageToCaller, /shop or merchant account/);
+  assert.doesNotMatch(plan.close.messageToCaller, LEFT);
+});
+
+test('lost money that did not go to a shop keeps the old message', async () => {
+  const plan = await run(caseFile({ cashedOut: 20_000, holders: [holder({ stillHere: 0 })], ...runEnded }));
+  assert.equal(plan.close.outcome, 'LOST');
+  assert.match(plan.close.messageToCaller, /already left/);
+  assert.doesNotMatch(plan.close.reportToBank, /merchant/);
+});
+
