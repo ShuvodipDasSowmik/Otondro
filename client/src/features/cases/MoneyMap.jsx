@@ -8,7 +8,7 @@ import { layoutTrail } from './moneyLayout.js'
 
 const W = 192
 const H = 176
-const GAP_X = 120
+const GAP_X = 144 // wider than a transfer label, so the thread shows on both sides of it
 const GAP_Y = 32
 const PAD = 20
 const gone = ['LAPSED', 'RELEASED', 'REJECTED']
@@ -125,7 +125,8 @@ function Board({ layout, freezes, bankId }) {
     // The label sits in the last gap before the account the money reached.
     const labelX = x2 > x1 ? x2 - GAP_X / 2 : (x1 + x2) / 2
     const adjacent = x2 - x1 === GAP_X
-    return { link, x1, y1, x2, y2, labelX, labelY: adjacent ? (y1 + y2) / 2 + sag * 0.75 : y2 + 8, d: `M ${x1} ${y1} C ${x1 + bend} ${y1 + sag}, ${x2 - bend} ${y2 + sag}, ${x2} ${y2}` }
+    // The label hangs just above its thread, never on it.
+    return { link, above: true, x1, y1, x2, y2, labelX, labelY: (adjacent ? (y1 + y2) / 2 + sag * 0.75 : y2 + 12) - 7, d: `M ${x1} ${y1} C ${x1 + bend} ${y1 + sag}, ${x2 - bend} ${y2 + sag}, ${x2} ${y2}` }
   })
 
   return (
@@ -155,7 +156,7 @@ function Board({ layout, freezes, bankId }) {
         </svg>
         <div aria-hidden="true">
           {threads.map((t) => (
-            <div key={t.link.key} style={{ left: t.labelX, top: t.labelY }} className="absolute -translate-x-1/2 -translate-y-1/2 rounded-control border border-rule bg-surface px-2 py-1 text-center text-xs leading-tight whitespace-nowrap shadow-card">
+            <div key={t.link.key} style={{ left: t.labelX, top: t.labelY }} className={cx('absolute -translate-x-1/2 rounded-control border border-rule bg-surface/90 px-1.5 py-1 text-center text-xs leading-tight whitespace-nowrap shadow-card', t.above ? '-translate-y-full' : '-translate-y-1/2')}>
               {t.link.hops.slice(0, 2).map((h) => (
                 <p key={h.ref}>
                   <span className="block font-mono font-medium tabular-nums">{formatTaka(h.amount)}</span>

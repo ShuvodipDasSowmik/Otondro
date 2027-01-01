@@ -15,6 +15,7 @@ export default function AdminLayout() {
     { to: '/admin/runs', icon: 'server', label: 'Runs and failures' },
     { to: '/admin/banks', icon: 'bank', label: 'Banks', badge: pending ? `${pending} pending` : null, group: 'Manage' },
     { to: '/admin/costs', icon: 'coins', label: 'LLM cost' },
+    { to: '/admin/reviews', icon: 'check', label: 'Decision reviews' },
     { to: '/admin/settings', icon: 'sliders', label: 'City connection' },
   ]
 

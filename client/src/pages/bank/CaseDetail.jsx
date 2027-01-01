@@ -13,6 +13,7 @@ import LinkedCases from '../../features/cases/LinkedCases.jsx'
 import Messages, { Report } from '../../features/cases/Messages.jsx'
 import MoneyMap from '../../features/cases/MoneyMap.jsx'
 import Timeline from '../../features/cases/Timeline.jsx'
+import ReviewControl from '../../features/corrections/ReviewControl.jsx'
 import { formatTaka } from '../../features/documents/format.js'
 import { usePolling } from '../../hooks/usePolling.js'
 import { bankCase } from '../../lib/api.js'
@@ -98,7 +99,7 @@ function Case({ caseId }) {
           <div role="tabpanel" aria-label={tabs.find((t) => t.id === tab).label} className="mt-4">
             {tab === 'timeline' && (steps.length === 0
               ? <EmptyState icon="clock" title="This case has no steps yet" body="The message arrived and is queued. Steps appear within seconds." />
-              : <Timeline steps={steps} open={isOpen(data)} />)}
+              : <Timeline steps={steps} open={isOpen(data)} reviewSlot={(step) => <ReviewControl caseId={caseId} step={step} onSaved={reload} />} />)}
             {tab === 'map' && <MoneyMap trail={trail} freezes={freezes} bankId={user.bank?.id} />}
             {tab === 'messages' && <Messages messages={messages} />}
             {tab === 'report' && <Report item={item} bankName={user.bank?.name} />}

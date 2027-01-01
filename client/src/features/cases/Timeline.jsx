@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { cx } from '../../components/cx.js'
 import Icon from '../../components/Icon.jsx'
+import { effects } from '../corrections/labels.js'
 import { humanize } from '../documents/format.js'
 import { AttachmentChip, Evidence, InjectionFlag, pillClass, UncertaintyNote } from './CaseParts.jsx'
 import { bnProps, cityTime } from './format.js'
@@ -81,11 +83,16 @@ function injectionSnippets({ data }) {
 
 function Correction({ value }) {
   const c = typeof value === 'object' ? value : { reason: typeof value === 'string' ? value : null }
+  const effect = effects[c.effect]
   return (
     <div className="rounded-card border border-ai/25 bg-ai-tint p-4 text-sm break-words">
-      <p className="flex items-center gap-2 font-semibold text-ai"><Icon name="undo" />Correction applied</p>
-      {c.reason && <p className="mt-1" {...bnProps(c.reason)}>Officer's correction: “{c.reason}”</p>}
+      <p className="flex items-center gap-2 font-semibold text-ai"><Icon name="undo" />Officer correction of a similar case</p>
+      {c.reason && <p className="mt-1 max-w-[62ch]" {...bnProps(c.reason)}>{c.reason}</p>}
+      {c.conflict
+        ? <p className="mt-2 font-medium text-warning">Conflicting corrections — no effect. This decision is marked unsure.</p>
+        : effect && <p className="mt-2 max-w-[62ch]"><span className="font-medium">Effect, {effect[0].toLowerCase()}:</span> {effect[3]}</p>}
       {c.matchedOn?.length > 0 && <p className="mt-1 text-ink-muted">Matched on {c.matchedOn.join(', ')}</p>}
+      {c.id && <Link to={`/bank/corrections#${c.id}`} className="mt-2 inline-block rounded-control text-primary underline">View this correction</Link>}
     </div>
   )
 }
@@ -115,7 +122,7 @@ function CaseStep({ step, reviewSlot }) {
           <div className={cx(blocked && 'rounded-card border border-dashed border-danger/50 bg-danger-tint/50 p-3')}>
             {blocked && <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-danger">Blocked proposal · not carried out</p>}
             <p className="font-medium" {...bnProps(step.title)}>{readable(step.title)}</p>
-            {step.detail && <p className="mt-0.5 max-w-[62ch] text-sm text-ink-muted whitespace-pre-wrap" {...bnProps(step.detail)}>{step.detail}</p>}
+            {step.detail && !data.correction && <p className="mt-0.5 max-w-[62ch] text-sm text-ink-muted whitespace-pre-wrap" {...bnProps(step.detail)}>{step.detail}</p>}
             {typeof data.blocked === 'string' && <p className="mt-1 text-sm text-danger">{data.blocked}</p>}
             {step.result && <p className="mt-0.5 text-sm">Result: {readable(step.result)}</p>}
             {(step.documentId || step.evidenceIds?.length > 0) && (
@@ -127,7 +134,7 @@ function CaseStep({ step, reviewSlot }) {
         {data.attachments?.map((file, i) => <AttachmentChip key={file.id ?? i} file={file} />)}
         {snippets && <InjectionFlag snippets={snippets} />}
         {data.correction && <Correction value={data.correction} />}
-        {step.unsure && <UncertaintyNote items={data.unsureAbout} />}
+        {step.unsure && !data.correction?.conflict && <UncertaintyNote items={data.unsureAbout} />}
         {/* Officer review controls attach here, under decisions only. */}
         {isDecision(step) && reviewSlot && <div data-slot="review">{reviewSlot(step)}</div>}
       </div>

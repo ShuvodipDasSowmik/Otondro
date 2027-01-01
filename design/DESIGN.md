@@ -21,6 +21,7 @@ Bank fraud officers and one operator, reading case after case for a whole shift.
 - Solid blue border and "Frozen" stamp: money held. Dashed grey: unconnected bank, "Limited view". Red tint: cashed out.
 - The board shrinks to fit down to 80%, then scrolls. Below `md` it becomes a top-to-bottom list. A transfers table is always available.
 - Threads draw in once when the map opens; reduced motion shows them finished.
+- A transfer label hangs just above its thread and the column gap is wider than the label, so the thread is seen running from card to card.
 
 ## Patterns
 - **Urgency first:** case list groups "Needs attention", "Being handled", "Closed"; freezes list temporary ones first.

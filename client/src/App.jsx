@@ -7,8 +7,10 @@ import AdminActivity from './pages/admin/AdminActivity.jsx'
 import AdminBanks from './pages/admin/AdminBanks.jsx'
 import AdminCosts from './pages/admin/AdminCosts.jsx'
 import AdminLogin from './pages/admin/AdminLogin.jsx'
+import AdminReviews from './pages/admin/AdminReviews.jsx'
 import AdminRuns from './pages/admin/AdminRuns.jsx'
 import AdminSettings from './pages/admin/AdminSettings.jsx'
+import BankCorrections from './pages/bank/BankCorrections.jsx'
 import BankCases from './pages/bank/BankCases.jsx'
 import BankDocuments from './pages/bank/BankDocuments.jsx'
 import BankFreezes from './pages/bank/BankFreezes.jsx'
@@ -41,6 +43,7 @@ export default function App() {
         <Route path="banks" element={<AdminBanks />} />
         <Route path="runs" element={<AdminRuns />} />
         <Route path="costs" element={<AdminCosts />} />
+        <Route path="reviews" element={<AdminReviews />} />
         <Route path="settings" element={<AdminSettings />} />
       </Route>
 
@@ -51,7 +54,7 @@ export default function App() {
         <Route path="freezes" element={<BankFreezes />} />
         <Route path="notices" element={<BankNotices />} />
         <Route path="documents" element={<BankDocuments />} />
-        <Route path="corrections" element={<bankLater.Corrections />} />
+        <Route path="corrections" element={<BankCorrections />} />
         <Route path="settings" element={<bankLater.Settings />} />
       </Route>
 
