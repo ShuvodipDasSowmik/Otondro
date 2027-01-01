@@ -95,6 +95,7 @@ function riskFacts({ account, transfers }, result, edges, now) {
     involvement: result.involvement,
     signsFor: textsOf(result.factorsFor),
     signsAgainst: textsOf(result.factorsAgainst),
+    regularIncome: result.facts?.regularIncome,
   };
 }
 
@@ -113,6 +114,7 @@ function releaseTarget({ freeze, payment }, answer, { account, transfers }) {
       factorsAgainst: textsOf(weighed?.factorsAgainst ?? []),
       unsureAbout: weighed?.unsureAbout ?? ['The payment could not be compared with earlier ones.'],
       memo: payment?.memo || null,
+      regularIncome: weighed?.facts?.regularIncome,
       paidAt: payment?.at ?? null,
       basis: freeze.basis,
       simChangedHoursAgo: account.sim_changed ? Math.round((Date.parse(transfers[0]?.at) - Date.parse(account.sim_changed)) / HOUR_MS) : null,

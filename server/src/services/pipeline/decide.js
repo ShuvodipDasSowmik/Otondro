@@ -4,12 +4,11 @@ import { findSimilarCorrections } from './corrections.js';
 import { LIMITS, runJudge } from './judge.js';
 import { getRuleSheet } from './ruleSheet.js';
 import { renderTemplate } from './templates.js';
-import { Plan, keys } from './types.js';
+import { Plan, RENEW_BEFORE_MINUTES, keys } from './types.js';
 
 const LIVE = ['REQUESTED', 'STARTING', 'ACTIVE', 'UNDER_REVIEW'];
 const MAX_RETRIES = 2;
 const WATCH_MINUTES = 15;
-const RENEW_BEFORE_MS = 10 * 60_000; // same window as checkPlan
 const STRONG_VERDICT = 0.6; // below this a THEFT or NOT_THEFT counts as UNSURE
 const ASK_FOR = { STATEMENT: 'HOW_IT_HAPPENED', POLICE_REPORT: 'POLICE_REPORT', FILE: 'PAYMENT_PROOF' };
 
@@ -35,7 +34,6 @@ function nextNumber(file, prefix) {
   return Math.max(0, ...used) + 1;
 }
 
-const hasKey = (file, key) => file.actions.some((a) => a.key === key || a.key.endsWith(`:${key}`));
 
 // City time is UTC+6 and night channels go by the city's clock.
 function cityMinutes(iso) {
@@ -235,8 +233,19 @@ function confirmEntry(file, sheet, freeze, holder) {
   const list = entries.length || freeze.status !== 'UNDER_REVIEW'
     ? entries
     : sheet.freeze.filter((e) => bandFits(e, freeze.amount) && !isTemporary(e));
-  return rank(list.map((entry) => ({ entry, ...proofOf(file, entry.evidence, holder) })))
-    .filter((o) => !hasKey(file, keys.confirm(freeze.freezeId, o.entry.documentId)));
+  // Banks refused a confirmation that held only the proof its rule names, so everything we have goes along.
+  const everything = allProof(file, holder);
+  const before = ofType(file, 'CONFIRM_FREEZE').filter((a) => a.request.freeze_id === freeze.freezeId);
+  return rank(list.map((entry) => {
+    const { ids, missing } = proofOf(file, entry.evidence, holder);
+    return { entry, missing, ids: uniq([...ids, ...everything]) };
+  }))
+    // Never the same request again, but with new proof it may be tried again.
+    .filter((o) => !before.some((a) => a.request.basis === o.entry.documentId && o.ids.every((id) => a.request.evidence.includes(id))))
+    .map((o) => {
+      const tries = before.filter((a) => a.request.basis === o.entry.documentId).length;
+      return { ...o, key: keys.confirm(freeze.freezeId, o.entry.documentId) + (tries ? `:${tries + 1}` : '') };
+    });
 }
 
 const holderOf = (file, accountId) =>
@@ -258,13 +267,13 @@ function confirmStep(file, plan, sheets, freeze) {
   if (ready) {
     cite(plan, ready.entry.documentId, ready.ids);
     plan.actions.push({
-      key: keys.confirm(freeze.freezeId, ready.entry.documentId),
+      key: ready.key,
       action: { type: 'CONFIRM_FREEZE', freeze_id: freeze.freezeId, basis: ready.entry.documentId, evidence: ready.ids },
     });
     return;
   }
   for (const kind of options[0]?.missing ?? []) if (ASK_FOR[kind]) ask(file, plan, ASK_FOR[kind]);
-  if (isTemporary(freeze) && freeze.expiresAt && Date.parse(freeze.expiresAt) - Date.parse(file.now) <= RENEW_BEFORE_MS) {
+  if (isTemporary(freeze) && freeze.expiresAt && Date.parse(freeze.expiresAt) - Date.parse(file.now) <= RENEW_BEFORE_MINUTES * 60_000) {
     const renew = sheet.freeze.find(
       (e) => isTemporary(e) && !e.oneRequestPerAccount && bandFits(e, freeze.amount) && !proofOf(file, e.evidence, holder).missing.length,
     );
@@ -438,7 +447,8 @@ async function theft(file, plan, sheets, judge) {
   const waitingAnswer = file.asked.some((a) => ['WAITING', 'LATER'].includes(a.status) && askState(file, a.info) === 'waiting');
 
   if (file.stolenTotal === 0) {
-    if (file.callers.length && file.callers.every((c) => c.reading.aboutSomeoneElse)) {
+    // With an amount, the owner's own report can still show which payment it was. Without one there is nothing to wait for.
+    if (file.callers.length && file.callers.every((c) => c.reading.aboutSomeoneElse && c.reading.amounts.length)) {
       return finish(plan, 'WAIT', 'Somebody else reports this. The owner of the account has to confirm which money is missing.');
     }
     if (waitingAnswer || file.actions.some((a) => isPending(a) && a.type !== 'WATCH_ACCOUNT')) {

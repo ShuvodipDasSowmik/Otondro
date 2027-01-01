@@ -7,6 +7,7 @@ import { bankOfAccount, closeCase, startAction } from '../cityActions.js';
 import { maskText } from '../phoneMask.js';
 import { advanceCase } from './orchestrator.js';
 import { clearRuleSheets } from './ruleSheet.js';
+import { RENEW_BEFORE_MINUTES } from './types.js';
 
 // ---------- Small helpers ----------
 
@@ -18,7 +19,6 @@ const ASK_INFO = [
   'POLICE_REPORT', 'HOW_IT_HAPPENED', 'SOURCE_OF_MONEY',
 ];
 const PREFIX = { 'BC-': 'BCB', 'DW-': 'DOEL', 'NB-': 'NEON', 'OH-': 'OHB', 'SK-': 'SKY' }; // as in migration 001
-const RENEW_WITHIN_MS = 10 * 60_000; // city time before a temporary freeze ends
 const SIM_HOURS = 72;
 
 const taka = (n) => `${Number(n).toLocaleString('en-US')} taka`;
@@ -88,7 +88,7 @@ function heldMoney(file) {
 }
 
 const endsSoon = (file, freeze) =>
-  freeze.kind === 'TEMPORARY' && Boolean(freeze.expiresAt) && Date.parse(freeze.expiresAt) - Date.parse(file.now) <= RENEW_WITHIN_MS;
+  freeze.kind === 'TEMPORARY' && Boolean(freeze.expiresAt) && Date.parse(freeze.expiresAt) - Date.parse(file.now) <= RENEW_BEFORE_MINUTES * 60_000;
 
 // "23:30".."06:00" goes across midnight. Both ends are inside the window, as in decide.js.
 function inWindow(now, { from, to }) {

@@ -273,9 +273,9 @@ test('Neon confirm rule is picked by amount', async () => {
   const large = await run(neonFile(40_000, { freezes: [tempFreeze(40_000)] }), { sheets: realNeon });
   assert.deepEqual(large.actions.map((a) => a.action.info), ['POLICE_REPORT']);
   const proven = await run(neonFile(40_000, { freezes: [tempFreeze(40_000)], evidence: [police] }), { sheets: realNeon });
-  assert.deepEqual(proven.actions[0].action.evidence, ['F-1']);
+  assert.ok(['F-1', 'TX-1'].every((id) => proven.actions[0].action.evidence.includes(id))); // the city refused the report alone
   const small = await run(neonFile(20_000, { freezes: [tempFreeze(20_000)] }), { sheets: realNeon });
-  assert.deepEqual(small.actions[0].action.evidence, ['TX-1']);
+  assert.ok(small.actions[0].action.evidence.includes('TX-1'));
 });
 
 test('a temporary freeze about to end is renewed under the next number', async () => {
@@ -413,4 +413,29 @@ test('a release for somebody without the login starts with a code to the registe
   assert.ok(second.actions.some((a) => a.action.info === 'ONE_TIME_CODE'));
   const changedSim = { ...file, releaseTarget: { ...file.releaseTarget, facts: { simChangedHoursAgo: 5 } } };
   assert.ok(!types(await run(changedSim, { sheets: releaseSheets, verdict: 'RELEASE' })).includes('SEND_CODE'));
+});
+
+test('a refused confirmation is tried again only with new proof', async () => {
+  const sheets = { BK: sheet({ confirm: [{ documentId: 'BK-T', evidence: ['POLICE_REPORT'], maxTotal: null, quote: 'q' }] }) };
+  const freeze = { freezeId: 'FZ-1', accountId: 'BK-100', amount: 20_000, kind: 'TEMPORARY', status: 'ACTIVE', basis: 'BK-T', expiresAt: null };
+  const police = { id: 'F-1', kind: 'POLICE_REPORT', accountId: null, info: 'POLICE_REPORT', text: 'GD' };
+  const first = await run(caseFile({ freezes: [freeze], evidence: [police] }), { sheets });
+  assert.deepEqual([first.actions[0].key, first.actions[0].action.evidence.toSorted()], ['confirm:FZ-1:BK-T', ['BK-100', 'F-1', 'TX-1']]);
+  const refused = [action('confirm:FZ-1:BK-T', 'CONFIRM_FREEZE', first.actions[0].action, 'rejected', 'EVIDENCE_MISSING')];
+  const same = await run(caseFile({ freezes: [freeze], evidence: [police], actions: refused }), { sheets });
+  assert.ok(!types(same).includes('CONFIRM_FREEZE'));
+  const more = await run(caseFile({ freezes: [freeze], evidence: [police, statement], actions: refused }), { sheets });
+  assert.equal(more.actions[0].key, 'confirm:FZ-1:BK-T:2');
+});
+
+test('somebody asks about a relative without any amount: nothing to wait for', async () => {
+  const [caller] = caseFile().callers;
+  const about = (amounts) => caseFile({
+    stolenTotal: 0, stolenTransfers: [], holders: [], asked: [{ info: 'TRANSACTION_ID', messageId: 'MSG-1', status: 'NONE', since: NOW }],
+    callers: [{ ...caller, ownsAccount: false, reading: { ...caller.reading, aboutSomeoneElse: true, amounts } }],
+  });
+  assert.equal((await run(about([85_000]))).close, null);
+  const closed = (await run(about([]))).close;
+  assert.equal(closed.outcome, 'REJECTED');
+  assert.match(closed.messageToCaller, /only share the details with the owner/);
 });

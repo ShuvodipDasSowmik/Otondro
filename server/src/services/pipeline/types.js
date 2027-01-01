@@ -69,6 +69,10 @@ export const Plan = z.object({
   close: z.object({ outcome: z.string(), messageToCaller: z.string(), reportToBank: z.string(), evidence: z.array(z.string()) }).nullable(),
 });
 
+// Ask for a temporary freeze again this long before it should end. Early, because a request takes 6 minutes and we have
+// seen a bank end a freeze after 20 minutes that its own document gives 30.
+export const RENEW_BEFORE_MINUTES = 20;
+
 // Action keys: the same key never acts twice within a run (actions.idempotency_key).
 export const keys = {
   watch: (account, n) => `watch:${account}:${n}`,
