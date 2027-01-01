@@ -169,7 +169,26 @@ Response `200`:
 
 Errors: `400 VALIDATION`.
 
-**How the decision step should use it** (proposed by ML, for the owner of F11 and F12 to confirm)
+### POST /match-case: does a message belong to a case we already have? (F8)
+Send every open case of the **same run**. Nothing is stored.
+```json
+{ "message": { "callerId": "C-7", "kind": "THEFT", "victimName": "নাসিমা সুলতানা", "victimBank": "BCB",
+               "victimAccounts": [], "transfers": [], "amounts": [47000], "receivers": [] },
+  "cases": [{ "caseId": "uuid", "kind": "THEFT", "callerIds": ["C-1"], "victimName": "Nasima Sultana", "victimBank": "BCB",
+              "victimAccounts": ["BC-1"], "transfers": ["TX-1"], "amounts": [47000], "receivers": ["NB-9"] }] }
+```
+- `victim...` is the person whose money it is. If the caller writes for someone else, give that person's name and bank, and leave `victimAccounts` empty: the caller's own accounts would say "another victim".
+- `kind`: as in `cases.kind`. Names may be in Bangla or Latin letters. `receivers`: accounts that the stolen money reached. Leave out what isn't known.
+
+Response: `{ "methodVersion", "decision": "same | maybe | new", "bestCaseId": "uuid" | null, "matches": [{ "caseId", "decision", "bits", "signs": [{ "code", "text", "bits" }] }] }`
+- `same`: add the message to `bestCaseId`. `new`: open a case. `maybe`: let the LLM choose from `matches`, or open a new case. Joining can't be undone.
+- Belonging to a case gives **no right to hear about it**. Tell a caller who doesn't own the account only what `CN-02` allows.
+
+### POST /link-cases: cases with different victims and the same criminal account (O1)
+Request: `{ "cases": [{ "caseId", "victimAccounts": [], "accounts": [{ "accountId", "involvement", "shop", "isAgent": false }] }] }`, with `accounts` from `/analyze`.
+Response: `{ "links": [{ "caseA", "caseB", "accountId", "reason" }] }`, which fits `case_links`. Honest shops, agents and victims' own accounts never link cases.
+
+**How the decision step should use `/analyze`** (proposed by ML, for the owner of F11 and F12 to confirm)
 1. Never freeze more than `freezeLimit`, and never the whole account because of `involvement`.
 2. With `maybeHonest`, still act if the evidence and the bank's rule allow it, because waiting can lose the money (`CN-02`). Record the doubt: pass `unsureAbout` to `recordDecision`.
 3. With `maybeHonest` at Neon, prefer the temporary freeze. It ends by itself unless we confirm it, so call `/analyze` again before confirming. The other banks' current documents don't offer one.

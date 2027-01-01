@@ -10,8 +10,18 @@ from app.models.suggestions import suggest
 from app.models.tracing import RULES, Rule, Trace, in_time_order, trace
 from app.records import CASH, Records, Transfer, bank_of, is_hidden
 from app.schemas import (
-    AccountResult, AnalyzeRequest, AnalyzeResponse, AssessedPayment, Edge, Factor, Hold, MoneyMap, Node, Problem,
-    Theft, TraceRange,
+    AccountResult,
+    AnalyzeRequest,
+    AnalyzeResponse,
+    AssessedPayment,
+    Edge,
+    Factor,
+    Hold,
+    MoneyMap,
+    Node,
+    Problem,
+    Theft,
+    TraceRange,
 )
 
 HOLDING = {"STARTING", "ACTIVE", "UNDER_REVIEW"}

@@ -2,7 +2,7 @@
 
 # Returned with every answer, so an old decision can be explained with the limits of that day.
 # Change it whenever a limit or a rule changes.
-METHOD_VERSION = "1.1"
+METHOD_VERSION = "1.2"
 
 # How unusual an amount must be (modified z-score). 3.5 is the common textbook cut-off, not tuned by us.
 UNUSUAL_SCORE = 3.5
@@ -36,3 +36,32 @@ SIM_CHANGE_HOURS = 72  # City Notice 2, section 4
 # Where to look for payments that the caller didn't report.
 SUGGEST_MINUTES = 120
 SUGGEST_WITHOUT_REPORT_MINUTES = 24 * 60
+
+# ---------- Does a message belong to a case? ----------
+# Evidence is added up in bits (Fellegi and Sunter, the standard method for matching records): how much more often a
+# sign appears when two messages are about the same matter than when they are not. The shares are our estimates.
+# sign: (share among the same matter, share among different matters)
+MATCH_SIGNS = {
+    "SAME_TRANSFER": (0.9, 0.001),
+    "SAME_VICTIM_ACCOUNT": (0.9, 0.003),
+    "SAME_CALLER": (0.5, 0.03),
+    "SAME_VICTIM_NAME": (0.8, 0.005),
+    "SIMILAR_VICTIM_NAME": (0.15, 0.04),
+    "SAME_AMOUNT": (0.8, 0.08),
+    "SAME_BANK": (0.9, 0.3),
+    "SAME_RECEIVER": (0.6, 0.03),
+}
+# sign: (share among the same matter, share among different matters), for facts that speak against a match
+CONFLICT_SIGNS = {
+    "OTHER_TRANSFER": (0.1, 0.9),
+    "OTHER_VICTIM": (0.02, 0.95),
+    "OTHER_AMOUNT": (0.1, 0.85),
+    "OTHER_KIND": (0.05, 0.5),
+}
+# A message can be in one case only and that can't be undone, so joining needs strong evidence.
+# More than a name alone (7.3), because many people share one.
+SAME_CASE_BITS = 8.0
+MAYBE_BITS = 3.0
+# Two cases this close to each other: we can't say which one it is.
+TIE_BITS = 1.0
+AMOUNT_TOLERANCE = 0.05

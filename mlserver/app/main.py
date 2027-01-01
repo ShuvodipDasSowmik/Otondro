@@ -1,11 +1,15 @@
-"""HTTP layer only. The work is in analysis.py."""
+"""HTTP layer only. The work is in analysis.py and models/."""
 import asyncio
+from collections.abc import Callable
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from app.analysis import analyze
+from app.match_schemas import LinkRequest, MatchRequest
+from app.models.links import link_cases
+from app.models.matching import match_case
 from app.schemas import AnalyzeRequest
 
 app = FastAPI(title="Golden Hour ML service")
@@ -28,14 +32,24 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-def _answer(body: bytes) -> bytes:
-    return analyze(AnalyzeRequest.model_validate_json(body)).model_dump_json(by_alias=True).encode()
+async def _answer(request: Request, shape: type[BaseModel], work: Callable[[BaseModel], BaseModel]) -> Response:
+    body = await request.body()
+    async with _one_at_a_time:
+        # In a thread, so /health still answers at once.
+        answer = await asyncio.to_thread(lambda: work(shape.model_validate_json(body)).model_dump_json(by_alias=True))
+    return Response(answer, media_type="application/json")
 
 
 @app.post("/analyze")
 async def analyze_route(request: Request) -> Response:
-    body = await request.body()
-    async with _one_at_a_time:
-        # In a thread, so /health still answers at once.
-        answer = await asyncio.to_thread(_answer, body)
-    return Response(answer, media_type="application/json")
+    return await _answer(request, AnalyzeRequest, analyze)
+
+
+@app.post("/match-case")
+async def match_case_route(request: Request) -> Response:
+    return await _answer(request, MatchRequest, match_case)
+
+
+@app.post("/link-cases")
+async def link_cases_route(request: Request) -> Response:
+    return await _answer(request, LinkRequest, link_cases)
