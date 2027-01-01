@@ -163,14 +163,16 @@ async function lookAfter(run, { restarted }) {
   }
 }
 
+const activeRuns = async () =>
+  (await query(
+    `SELECT id, run_id, seconds_per_minute FROM runs WHERE city_fp = $1 AND status <> 'ENDED' AND run_id <> 'R-0'`,
+    [cityFp],
+  )).rows;
+
 async function sweep({ restarted = false } = {}) {
   let active = [];
   try {
-    const { rows } = await query(
-      `SELECT id, run_id, seconds_per_minute FROM runs WHERE city_fp = $1 AND status <> 'ENDED' AND run_id <> 'R-0'`,
-      [cityFp],
-    );
-    active = rows;
+    active = await activeRuns();
     await Promise.all(active.map((run) => lookAfter(run, { restarted })));
   } catch (err) {
     console.error('sweep:', err.message);
@@ -184,12 +186,15 @@ async function sweep({ restarted = false } = {}) {
 }
 
 export async function startWorker() {
-  stopped = false;
   // Only one backend runs at a time, so whatever is 'processing' now was cut off by a stop.
   await query(
     `UPDATE events e SET status = 'new' FROM runs r WHERE r.id = e.run_pk AND r.city_fp = $1 AND e.status = 'processing'`,
     [cityFp],
   );
+  // City time first, so that every step gets its time.
+  const started = (await activeRuns()).filter((run) => run.seconds_per_minute);
+  await Promise.allSettled(started.map(syncClock));
+  stopped = false;
   sweepTimer = setTimeout(() => {}, 0); // keeps wake() from starting a second sweep during this one
   await sweep({ restarted: true });
   wake();

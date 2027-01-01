@@ -37,6 +37,15 @@ const groupOf = (status, code) => {
   return status >= 500 ? 'unclear' : 'rejected';
 };
 
+async function readFile(res) {
+  const isJson = res.headers.get('content-type')?.includes('json');
+  const file = Buffer.from(await res.arrayBuffer());
+  if (isJson || !file.length) {
+    throw new CityError(502, { error: 'CITY_BAD_FILE', message: 'City did not return a file' }, 'rejected');
+  }
+  return file;
+}
+
 async function send(path, { method, body, headers, binary }) {
   let res;
   try {
@@ -50,8 +59,9 @@ async function send(path, { method, body, headers, binary }) {
       body: body && JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (res.ok) return binary ? Buffer.from(await res.arrayBuffer()) : await res.json();
+    if (res.ok) return binary ? await readFile(res) : await res.json();
   } catch (err) {
+    if (err instanceof CityError) throw err;
     throw new CityError(503, { error: 'CITY_UNREACHABLE', message: `No answer from the city: ${err.name}` }, 'unclear');
   }
   const error = await res.json().catch(() => null);
@@ -88,6 +98,19 @@ async function allDocuments(lane, path, { issuer } = {}) {
     documents.push(...page.documents);
     if (!page.next || page.documents.length === 0) return documents;
   }
+}
+
+// ---------- Any path the city gave us, such as an attachment's url ----------
+const laneOf = (path) => decodeURIComponent(path.match(/^\/v1\/runs\/([^/?]+)/)?.[1] ?? LIBRARY);
+
+export const cityGet = (path) => request(laneOf(path), path);
+
+// Only paths on the city itself, so the key is never sent anywhere else.
+export async function cityGetBuffer(path) {
+  if (!path?.startsWith('/')) {
+    throw new CityError(502, { error: 'CITY_BAD_FILE', message: 'Unexpected file address from the city' }, 'rejected');
+  }
+  return request(laneOf(path), path, { binary: true });
 }
 
 // ---------- Bank documents ----------

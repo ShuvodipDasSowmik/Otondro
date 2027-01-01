@@ -41,6 +41,24 @@ Error shape (all services): `{ "error": { "message": string, "code"?: string } }
 
 Middleware for later bank routes: `requireAuth` → `requireRole('bank_officer')` → `requireBankAccess` (403 unless `access = full`; sets `req.auth.bankId` from the DB row). Bank-scoped queries use only `req.auth.bankId`.
 
+### Bank documents (module: bank rules, `docs/plans/M-bank-rules.md`)
+`DocumentSummary`: `{ "id": "BC-M03", "title", "issuer", "bankId": "BCB" | null, "appliesToAll": bool, "docType": "circular|manual|notice|other", "language": "en|bn|mixed", "issued", "effective", "replaces": string | null, "status": "current|replaced|withdrawn|off_topic|unprepared", "fraudRelated": bool | null, "topics": [string], "summary": string | null, "extractedVia": "text|pdf_text_layer|llm" | null, "ruleCount": int, "usedInDecisions": int }`
+`RuleCard`: `{ "id", "documentId", "topic", "action", "channel", "conditions": {}, "evidenceRequired": [string], "amountMax": int | null, "approvalAbove": int | null, "timeWindow": string | null, "quote", "summary" }`
+
+| Method | Path | Auth | Request | Response |
+|---|---|---|---|---|
+| GET | `/api/bank/documents` | officer, `access=full` | none | `{ "documents": [DocumentSummary] }`: own bank's documents + city-wide ones (read-only, R38) |
+| GET | `/api/bank/documents/:id` | officer, `access=full` | none | `{ "document": DocumentSummary & { "body": string }, "rules": [RuleCard] }`. 404 if it is another bank's document |
+| GET | `/api/admin/documents` | admin | none | `{ "documents": [DocumentSummary & { "prepareError": string \| null }], "totals": { "all", "prepared", "pdf", "viaLlm", "ruleCards", "costUsd" } }` |
+| POST | `/api/admin/documents/sync` | admin | `{ "force"?: bool }` | `202 { "started": true }` (runs in the background; 409 `SYNC_RUNNING` if one is going) |
+
+### Internal service interfaces (server only, used by the event engine)
+- `readPdf(buffer, { runPk?, caseId?, purpose })` → `{ text, fields: { transferRefs, accounts, amounts, dates }, via, confidence, pages, language, costUsd }` (`server/src/services/pdfText.js`)
+- `findRules({ bankId, action?, topic?, runPk? })` → `[RuleCard & { effective, docType, appliesToAll }]` in precedence order (`server/src/services/bankRules.js`)
+- `applyRuleChange(runPk, ruleChangeEvent)` → `{ documentId, withdrawn, freezesUnderReview }` (`bankRules.js`)
+- `generateJson({ tier, system, parts, schema, jsonSchema, stage, runPk?, caseId? })` → `{ data, usage: { tokensIn, tokensOut, usd, model, latencyMs } }` (data zod-validated, cost logged; `server/src/services/llm.js`)
+- All city calls go through `cityClient.js`, which throttles to < 10 requests/second (the city answers `SLOW_DOWN` above that).
+
 ## Byte City event API (public, not under `/api`)
 
 | Method | Path | Auth | Request | Response |
@@ -71,7 +89,7 @@ onEvent('MESSAGE', async (event, ctx) => { ... })   // register once, at startup
 | `closeCase(caseId, { outcome, messageToCaller, reportToBank, evidence })` | the `cases` row |
 | `replyToMessage(runPk, messageId, text)` | nothing |
 
-`actions.status`: `pending` → `sent` → `done` \| `rejected` (see `reason`), or `unknown` while we find out whether an unanswered request worked. Results arrive later as `ACTION_RESULT`.
+`actions.status`: `pending` → `sent` → `done` \| `rejected` (see `reason`), or `unknown` while we find out whether an unanswered request worked. `pending` with reason `BANK_DOWN` means that the bank is down and we keep trying. Results arrive later as `ACTION_RESULT`.
 
 ### Look things up: `services/cityClient.js`
 `getTransfer(runId, ref)`, `getAccount(runId, id)`, `getAccountTransfers(runId, id, { from, to })`, `getRunFile(runId, fileId)` → `Buffer`, `getFreeze(runId, id)`, `listDocuments({ issuer })`, `listRunDocuments(runId, { issuer })`, `getDocumentFile(docId)` → `Buffer`. They throw `CityError` with the city's `code`, such as `ACCOUNT_NOT_FOUND`.
@@ -82,7 +100,7 @@ onEvent('MESSAGE', async (event, ctx) => { ... })   // register once, at startup
 | `addStep(caseId, { actor, title, detail, result, evidenceIds, documentId, confidence, unsure, bankId, data })` | One timeline step. `actor`: `event \| ai \| action \| result \| caller \| officer \| system`. Steps with a `bankId` hold that bank's details (`data.bankId`), so the portal can hide them from other banks |
 | `recordDecision(caseId, { action, reason, confidence, documentId, evidenceIds, factorsFor, factorsAgainst, unsureAbout })` | An AI decision. `unsureAbout: []` means sure |
 | `updateCase(caseId, { title, summary, kind, amountAtStake, addBanks, addFlags })` | Case fields |
-| `recordLlmCall({ runPk, caseId, stage, model, tokensIn, tokensOut, latencyMs, ok })` | **Call after every Gemini request.** `tokensOut` includes thinking tokens. Returns `{ id, usd }` and adds the cost to the case |
+| `recordLlmCall({ runPk, caseId, stage, model, tokensIn, tokensOut, latencyMs, ok })` | Only for AI calls that don't go through `generateJson`, which already saves its cost (calling both would count it twice). `tokensOut` includes thinking tokens. Returns `{ id, usd }` |
 | `attachLlmCalls(ids, caseId)` | For calls made before the case was opened |
 | `recordFailure({ runPk, caseId, kind, bankId, detail })`, `resolveFailures({ runPk, kind, bankId })` | What failed, and that it recovered |
 

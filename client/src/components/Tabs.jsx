@@ -23,7 +23,7 @@ export default function Tabs({ tabs, value, onChange, label }) {
             onClick={() => onChange(t.id)}
             className={cx(
               'relative h-10 px-3 whitespace-nowrap rounded-t-control focus-visible:-outline-offset-2',
-              selected ? 'font-medium text-ink after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:bg-primary' : 'text-ink-muted hover:text-ink hover:bg-sunk',
+              selected ? 'font-medium text-ink after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-primary' : 'text-ink-muted hover:text-ink hover:bg-sunk',
             )}
           >
             {t.label}

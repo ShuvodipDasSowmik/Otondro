@@ -26,6 +26,8 @@ test('a freeze goes from sent to active, and the same key never acts twice', asy
   const [freeze] = await freezesOf(caseId);
   assert.deepEqual([freeze.status, freeze.kind, freeze.bank_id, freeze.city_freeze_id], ['ACTIVE', 'TEMPORARY', 'NEON', 'FZ-1']);
   assert.ok(handled.includes('REQUEST_FREEZE done'));
+  const step = await query("SELECT city_at FROM case_steps WHERE case_id = $1 AND actor = 'result'", [caseId]);
+  assert.equal(step.rows[0].city_at, at, 'the time of the event, not of our handling');
 
   await send({ run_id: runId, n: 3, kind: 'RULE_CHANGE', bank: 'NEON', withdrawn: 'DOC-1', document: { id: 'DOC-2' }, freezes_under_review: ['FZ-1'] });
   await settled(runId, 3);

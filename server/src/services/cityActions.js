@@ -238,7 +238,7 @@ async function listRequests(caseId) {
 }
 
 // Compares the banks' list with our unclear freezes. Returns the actions that are settled now.
-async function reconcileFreezes({ case_id: caseId, created_at: listedAt }, requests) {
+async function reconcileFreezes({ case_id: caseId, created_at: listedAt }, requests, cityAt) {
   const c = await loadCase(caseId);
   const { rows: unclear } = await query(
     `SELECT * FROM actions WHERE case_id = $1 AND type = 'REQUEST_FREEZE' AND status = 'unknown' AND created_at < $2
@@ -262,7 +262,7 @@ async function reconcileFreezes({ case_id: caseId, created_at: listedAt }, reque
     if (same.length <= explained[0].n) {
       await send(row, c, { settleNow: false }); // the bank never got it: same request, same key
     } else if (same.at(-1).status !== 'PENDING') {
-      settled.push(await finish(row, same.at(-1)));
+      settled.push(await finish(row, same.at(-1), cityAt));
     } // PENDING: the bank has it, and its result event is on the way
   }
   return settled;
@@ -284,12 +284,12 @@ export async function settleUnclearActions(runPk) {
 
 // ---------- Results ----------
 // Returns every action that this result settled, for the handlers of the AI features.
-export async function handleActionResult({ action_id: cityActionId, result }, { runPk, runId }) {
+export async function handleActionResult({ action_id: cityActionId, result, at }, { runPk, runId }) {
   const { rows } = await query('SELECT * FROM actions WHERE run_pk = $1 AND city_action_id = $2', [runPk, cityActionId]);
   const row = rows[0] ?? (await adoptByResult(cityActionId, runPk, runId));
-  const done = await finish(row, result);
+  const done = await finish(row, result, at);
   if (done.type !== 'LIST_REQUESTS') return [done];
-  return reconcileFreezes(done, result.requests);
+  return reconcileFreezes(done, result.requests, at);
 }
 
 // The result of an action whose start we never heard about.
@@ -337,8 +337,8 @@ async function believeTheFreeze(row, result) {
   return worked ? { status: 'ACCEPTED', freeze_id: freeze.freeze_id, kind: freeze.kind } : result;
 }
 
-// Saves the result once. Doing it again changes nothing.
-async function finish(row, cityResult) {
+// Saves the result once. Doing it again changes nothing. cityAt: when it happened, if we hear about it later.
+async function finish(row, cityResult, cityAt) {
   const result = await believeTheFreeze(row, cityResult);
   const refused = result.status === 'REJECTED' || result.status === 'REFUSED';
   const accepted = result.status === 'ACCEPTED';
@@ -360,7 +360,7 @@ async function finish(row, cityResult) {
     await addStep(row.case_id, {
       actor: 'result', title: titleOf(row.request), result: result.status ?? 'DONE',
       detail: refused ? `Refused: ${result.reason ?? 'no reason given'}` : undefined,
-      documentId: row.request.basis, ...(!refused && RESULT_STEPS[row.type]?.(result)),
+      documentId: row.request.basis, cityAt, ...(!refused && RESULT_STEPS[row.type]?.(result)),
     }, db);
   });
   await resolveFailures({ runPk: row.run_pk, caseId: row.case_id, kind: NO_ANSWER });
