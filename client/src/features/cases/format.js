@@ -32,3 +32,10 @@ export function outcomeInfo({ outcome, status, kind }) {
   if (status === 'closing') return { label: 'Closing', icon: 'clock', pill: 'bg-warning-tint text-warning', stamp: null }
   return { label: 'Investigating', icon: 'sparkle', pill: 'bg-ai-tint text-ai', stamp: null }
 }
+
+/** "+12 min" after the case opened. City times only; never the officer's own clock. */
+export function sinceOpened(value, opened) {
+  const minutes = Math.round((Date.parse(value) - Date.parse(opened)) / 60000)
+  if (!Number.isFinite(minutes) || minutes < 1) return null
+  return minutes < 60 ? `+${minutes} min` : `+${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
