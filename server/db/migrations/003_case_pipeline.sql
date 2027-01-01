@@ -16,8 +16,7 @@ CREATE TABLE rule_sheets (
   sheet       jsonb NOT NULL,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX rule_sheets_library ON rule_sheets (bank_id) WHERE run_pk IS NULL;
-CREATE UNIQUE INDEX rule_sheets_run ON rule_sheets (run_pk, bank_id) WHERE run_pk IS NOT NULL;
+CREATE UNIQUE INDEX rule_sheets_bank_run ON rule_sheets (bank_id, COALESCE(run_pk::text, ''));
 
 ALTER TABLE corrections
   ADD COLUMN kind        text,                      -- SHOULD_NOT_FREEZE | SHOULD_FREEZE | WRONG_AMOUNT | WRONG_DOCUMENT | WRONG_OUTCOME | WRONG_RELEASE

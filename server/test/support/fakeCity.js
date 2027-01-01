@@ -53,6 +53,10 @@ export async function startFakeCity() {
       return [201, { case_id: caseId }];
     }
     if (rest === 'actions') return [202, startAction(id, body, key)];
+    if (rest === 'messages') {
+      city.cases.get(id).messageIds.push(...body.message_ids);
+      return [200, { case_id: id }];
+    }
     if (rest === 'close') return [200, { case_id: id, outcome: body.outcome }];
     return [404, { error: 'NOT_FOUND' }];
   }
