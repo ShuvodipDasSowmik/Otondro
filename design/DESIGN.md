@@ -19,7 +19,7 @@ Bank fraud officers and one operator, reading case after case for a whole shift.
 - Tokens: `board`, `board-grain`, `thread`, and one `bank-*` tag per bank. A tag always sits beside the bank's name, so colour never carries the meaning alone.
 - One pinned card per account, columns by distance from the victim, threads sag slightly. Layout is pure (`features/cases/moneyLayout.js`).
 - Solid blue border and "Frozen" stamp: money held. Dashed grey: unconnected bank, "Limited view". Red tint: cashed out.
-- The board shrinks to fit down to 80%, then scrolls. Below `md` it becomes a top-to-bottom list. A transfers table is always available.
+- The board never scrolls. It shrinks to fit down to 80%; if columns still do not fit, the trail runs top to bottom (one row per step from the victim), and failing that it becomes a list. Below `md` it is always the list. A transfers table is always available.
 - Threads draw in once when the map opens; reduced motion shows them finished.
 - A transfer label hangs just above its thread and the column gap is wider than the label, so the thread is seen running from card to card.
 
@@ -29,5 +29,8 @@ Bank fraud officers and one operator, reading case after case for a whole shift.
 - **Live updates:** new steps are marked and announced in a bar with "Show"; the page never scrolls on its own.
 - **Keys:** `j`/`k` and `/` on the case list, `[`/`]` between cases.
 - **Navigation:** grouped by job (casework, what decisions rest on, account; live, manage).
-- **Tables:** `DataTable` stacks into labelled rows on phones. `block` on a column keeps it full width; `stack={false}` keeps a scrolling table (needed when a header holds a control).
+- **No inner scroll:** nothing scrolls inside the page; long text wraps or opens with "Show more". The only exceptions are the drawer body and the sidebar on very short screens.
+- **Tables:** `DataTable` fits its container and stacks into labelled rows when the container is narrower than 36rem. A column with a control in its header sets `sortable` and `label`.
+- **Paging:** lists that can grow show 20 at a time with `Pager` (`usePaged` for lists in memory; the failure log shows 10). The case list grows with "Show more" so `j`/`k` stay simple.
+- **Failing now:** one line per kind of failure with a count, opening to the five latest; never one card per failure.
 - **Timeline:** actor and city time head each step; "Decisions and warnings" filters to turning points; routine steps are one quiet line and three or more watch hits in a row fold into one. Officer review controls go in the `reviewSlot(step)` prop of `Timeline`.

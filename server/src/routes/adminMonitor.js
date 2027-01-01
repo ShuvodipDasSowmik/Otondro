@@ -32,6 +32,8 @@ router.get('/settings', (req, res) => res.json(monitor.settings()));
 
 router.get('/reviews/summary', async (req, res) => res.json(await adminSummary())); // O3
 
+router.get('/shadow-model', async (req, res) => res.json(await monitor.shadowModel())); // O3
+
 router.post('/settings/test-city', async (req, res) => res.json(await monitor.testCity()));
 
 export default router;

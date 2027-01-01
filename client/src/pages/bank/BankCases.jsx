@@ -16,6 +16,7 @@ import { temporaryByCase } from '../../features/cases/freezes.jsx'
 import { caseOrder, saveCaseOrder, seenCases, updatedSinceSeen } from '../../features/cases/seen.js'
 import { caseFlow } from '../../features/diagrams/caseDiagrams.js'
 import { formatTaka } from '../../features/documents/format.js'
+import { PAGE_SIZE } from '../../hooks/usePaged.js'
 import { usePolling } from '../../hooks/usePolling.js'
 import { bankCases, bankFreezes } from '../../lib/api.js'
 
@@ -74,6 +75,12 @@ export default function BankCases() {
   const text = search.trim().toLowerCase()
   const [seen] = useState(seenCases)
   const searchBox = useRef(null)
+  const [opened] = useState(() => caseOrder().opened)
+  const [more, setMore] = useState({})
+  const visible = ({ title, rows }) => {
+    const at = rows.findIndex((c) => c.id === opened)
+    return rows.slice(0, Math.max(more[title] ?? PAGE_SIZE, Math.ceil((at + 1) / PAGE_SIZE) * PAGE_SIZE))
+  }
   const list = useRef(null)
 
   const cases = data?.cases ?? []
@@ -216,10 +223,17 @@ export default function BankCases() {
                       {group.hint && <span className="font-normal text-ink-muted max-sm:hidden">· {group.hint}</span>}
                     </h2>
                     <ul className="divide-y divide-rule overflow-hidden rounded-card border border-rule bg-surface shadow-card">
-                      {group.rows.map((c) => (
+                      {visible(group).map((c) => (
                         <CaseRow key={c.id} item={c} temporaryEnds={ends[c.id]} updated={updatedSinceSeen(c, seen)} onOpen={(id) => saveCaseOrder({ opened: id })} />
                       ))}
                     </ul>
+                    {group.rows.length > visible(group).length && (
+                      <p className="mt-2 text-center">
+                        <Button variant="secondary" size="sm" onClick={() => setMore((m) => ({ ...m, [group.title]: visible(group).length + PAGE_SIZE }))}>
+                          Show {Math.min(PAGE_SIZE, group.rows.length - visible(group).length)} more of {group.rows.length - visible(group).length}
+                        </Button>
+                      </p>
+                    )}
                   </section>
                 ))}
               </div>

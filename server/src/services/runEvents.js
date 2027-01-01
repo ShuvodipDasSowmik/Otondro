@@ -1,7 +1,8 @@
 // What every event needs before any AI looks at it: connect banks, file messages, keep actions and freezes up to date.
 // Each function may run twice for one event, and returns the contexts to pass on to the AI handlers.
 import { query } from '../db.js';
-import { addStep, resolveFailures } from './caseRecords.js';
+import { addStep, recordFailure, resolveFailures } from './caseRecords.js';
+import { config } from '../config.js';
 import { handleActionResult } from './cityActions.js';
 import { connectBank } from './cityClient.js';
 import { syncClock } from './cityClock.js';
@@ -26,6 +27,19 @@ async function bankJoined({ bank }, { runPk, runId }) {
 async function runStarted(event, { runPk }) {
   const { rows } = await query('SELECT id, run_id, seconds_per_minute FROM runs WHERE id = $1', [runPk]);
   await syncClock(rows[0]);
+  await checkMlService(runPk);
+}
+
+// Money tracing needs mlserver. Say so once, loudly, at the start of the run instead of failing on every case.
+async function checkMlService(runPk) {
+  try {
+    const res = await fetch(`${config.ML_SERVER_URL}/health`, { signal: AbortSignal.timeout(2000) });
+    if (res.ok) return;
+    throw new Error(`status ${res.status}`);
+  } catch (err) {
+    console.error(`ML SERVICE DOWN at run start (${config.ML_SERVER_URL}): money tracing will not work. ${err.message}`);
+    await recordFailure({ runPk, kind: 'ml_down', detail: `ML service not answering at run start: money tracing will not work (${err.message})` });
+  }
 }
 
 async function message(event, ctx) {

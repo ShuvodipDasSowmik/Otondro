@@ -25,3 +25,23 @@ export function Segmented({ label, options, value, onChange, className }) {
 }
 
 export const percent = (share) => `${Math.round(share * 100)}%`
+
+/** A table that always fits its column: headers and cells wrap, nothing scrolls. */
+export function MiniTable({ label, columns, rows }) {
+  return (
+    <table aria-label={label} className="w-full table-fixed rounded-card border border-rule bg-surface text-sm tabular-nums">
+      <thead>
+        <tr className="bg-sunk text-ink-muted">
+          {columns.map(([header], i) => <th key={header} scope="col" className={cx('px-3 py-2 align-bottom font-medium', i ? 'text-end' : 'text-start')}>{header}</th>)}
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-rule">
+        {rows.map((row) => (
+          <tr key={row[0]}>
+            {columns.map(([header, cell], i) => <td key={header} className={cx('px-3 py-2', i && 'text-end')}>{cell(row)}</td>)}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}

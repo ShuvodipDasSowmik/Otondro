@@ -104,6 +104,8 @@ export const reviewDecision = (caseId, stepId, body) => request('PUT', `/api/ban
 export const bankCorrections = () => request('GET', '/api/bank/corrections')
 export const bankReviewSummary = () => request('GET', '/api/bank/reviews/summary')
 export const adminReviewSummary = () => request('GET', '/api/admin/reviews/summary')
+export const runMlDemo = () => request('POST', '/api/admin/ml-demo/run')
+export const adminShadowModel = () => request('GET', '/api/admin/shadow-model')
 export const bankFreezes = (params) => request('GET', `/api/bank/freezes${query(params)}`)
 export const bankNotices = () => request('GET', '/api/bank/notices')
 export const createNotice = ({ title, body }) => request('POST', '/api/bank/notices', { title, body })

@@ -144,6 +144,17 @@ function finish(plan, action, reason, close = null) {
   });
 }
 
+// Stolen money that went to a shop and that we did not freeze: an honest merchant's money is not ours to hold.
+function atShops(file, frozen = []) {
+  return file.holders
+    .filter((h) => h.risk.shop === 'yes' && !frozen.some((f) => f.accountId === h.accountId))
+    .map((h) => ({
+      accountId: h.accountId, bank: bankName(h.bankId),
+      amount: sum(file.stolenTransfers.filter((t) => t.to === h.accountId)),
+    }))
+    .filter((s) => s.amount > 0);
+}
+
 // `frozen`: the freezes to report, or for a release outcome the amount held or released.
 function closeWith(file, plan, outcome, reason, frozen = []) {
   const language = askerOf(file)?.reading.language ?? 'en';
@@ -157,6 +168,9 @@ function closeWith(file, plan, outcome, reason, frozen = []) {
         accountId: f.accountId, bank: bankName(holderOf(file, f.accountId).bankId), amount: f.amount, documentId: f.basis,
       }))
     : [];
+  const shops = ['LOST', 'PARTIAL', 'REJECTED'].includes(outcome) ? atShops(file, freezes) : [];
+  // A doubt on the decision is what puts the case under "Needs attention" in the portal.
+  if (shops.length) plan.notes.push('The money is with a shop: an officer must review it.');
   const texts = renderTemplate(outcome, language, {
     // One message goes to everybody in the case.
     ownerOnly: file.callers.some((c) => !c.ownsAccount && (file.victim.accountId || c.reading.aboutSomeoneElse)),
@@ -166,6 +180,7 @@ function closeWith(file, plan, outcome, reason, frozen = []) {
     banks: uniq(freezes.map((f) => f.bank).filter(Boolean)),
     accountsFrozen: uniq(freezes.map((f) => f.accountId)).length,
     freezes,
+    shops,
     unsure: uniq([...plan.unsureAbout, ...plan.notes]),
     reason,
   });
@@ -204,7 +219,9 @@ function closeTheft(file, plan, frozen, why) {
   const reason = why ?? {
     RECOVERED: 'All the stolen money is frozen.',
     PARTIAL: `Only ${taka(saved)} of ${taka(file.stolenTotal)} could be frozen.`,
-    LOST: 'None of the stolen money can still be saved.',
+    LOST: atShops(file, frozen).length
+      ? 'The money was paid to a shop. We do not freeze a merchant\'s account on our own, so an officer must review it.'
+      : 'None of the stolen money can still be saved.',
   }[outcome];
   return closeWith(file, plan, outcome, reason, frozen);
 }
@@ -733,7 +750,7 @@ export async function decide(caseFile, options) {
 // Not awaited, and it gets copies: a shadow model can't change or delay a decision.
 function shadow(caseFile, decision) {
   Promise.resolve()
-    .then(() => observe(patternOf(caseFile, decision.action, { documentId: decision.documentId }), structuredClone(decision)))
+    .then(() => observe(patternOf(caseFile, decision.action, { documentId: decision.documentId }), structuredClone(decision), { caseId: caseFile.caseId }))
     .catch((err) => console.error('shadow model:', err.message));
 }
 

@@ -18,9 +18,15 @@ async function loadSheets(file) {
   return Object.fromEntries(await Promise.all([...banks].map(async (bank) => [bank, await getRuleSheet(bank, file.runPk)])));
 }
 
+const runEnding = (file) => file.deadlines.some((d) => d.kind === 'RUN_ENDS' && d.passed);
+
 async function step(caseId) {
-  await traceIfStale(caseId);
-  const file = await buildCaseFile(caseId);
+  let file = await buildCaseFile(caseId);
+  // At the end of a run the close must reach the city in time: no new tracing first.
+  if (!runEnding(file)) {
+    await traceIfStale(caseId);
+    file = await buildCaseFile(caseId);
+  }
   const sheets = await loadSheets(file);
   await noteFreezeAccepted(file, sheets);
   const plan = Plan.parse(await decide(file, { sheets }));

@@ -177,6 +177,11 @@ function checkConfirm(file, action, sheets) {
   const freeze = freezeOf(file, action.freeze_id);
   if (!freeze || !HELD.includes(freeze.status)) return 'there is no such freeze to confirm';
   if (freeze.kind === 'PERMANENT' && freeze.status !== 'UNDER_REVIEW') return 'the freeze is already permanent';
+  // Under review because its document was replaced: the old document can't carry it any more. Seen in test-8:
+  // confirms sent under DW-C11 in the seconds before the new rule sheet was ready were refused (BASIS_INVALID).
+  if (freeze.status === 'UNDER_REVIEW' && freeze.basis && action.basis === freeze.basis) {
+    return `${freeze.basis} was replaced, so the freeze must be confirmed under the new document`;
+  }
   const bankId = bankOf(file, freeze.accountId);
   const fits = (e) => e.maxTotal === null || freeze.amount <= e.maxTotal;
   let entries = (sheets[bankId]?.confirm ?? []).filter((e) => e.documentId === action.basis);

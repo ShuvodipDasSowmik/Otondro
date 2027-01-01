@@ -5,6 +5,7 @@ import DiagramInfo from '../../components/DiagramInfo.jsx'
 import EmptyState from '../../components/EmptyState.jsx'
 import ErrorState from '../../components/ErrorState.jsx'
 import Icon from '../../components/Icon.jsx'
+import Pager from '../../components/Pager.jsx'
 import Skeleton from '../../components/Skeleton.jsx'
 import { pillClass } from '../../features/cases/CaseParts.jsx'
 import { bnProps, caseRef } from '../../features/cases/format.js'
@@ -12,6 +13,7 @@ import { effects, isMigrationPending, MIGRATION_BODY, MIGRATION_TITLE, reasonLab
 import TargetProgress from '../../features/corrections/TargetProgress.jsx'
 import { correctionFlow } from '../../features/diagrams/bankDiagrams.js'
 import { formatDate, humanize, plural } from '../../features/documents/format.js'
+import { PAGE_SIZE, usePaged } from '../../hooks/usePaged.js'
 import { useAsync } from '../../hooks/useAsync.js'
 import { bankCorrections, bankReviewSummary } from '../../lib/api.js'
 
@@ -69,18 +71,33 @@ function Correction({ item, current }) {
   )
 }
 
+function CorrectionList({ items, target }) {
+  const at = items.findIndex((c) => c.id === target)
+  const page = usePaged(items, PAGE_SIZE, target, Math.max(0, Math.floor(at / PAGE_SIZE)))
+
+  // The list arrives after the page, so the browser cannot scroll to the link's target itself.
+  useEffect(() => {
+    const el = target && document.getElementById(target)
+    if (el) { el.scrollIntoView(); el.focus({ preventScroll: true }) }
+  }, [target])
+
+  return (
+    <>
+      {target && at < 0 && <p className="mb-3 text-sm text-ink-muted">The linked correction is no longer in this list.</p>}
+      <ul aria-label="Corrections, newest first" className="space-y-4">
+        {page.rows.map((item) => <Correction key={item.id} item={item} current={item.id === target} />)}
+      </ul>
+      <Pager label="Corrections" {...page.pager} />
+    </>
+  )
+}
+
 export default function BankCorrections() {
   const list = useAsync(bankCorrections)
   const summary = useAsync(bankReviewSummary)
   const { hash } = useLocation()
   const target = hash.slice(1)
   const items = list.data?.corrections
-
-  // The list arrives after the page, so the browser cannot scroll to the link's target itself.
-  useEffect(() => {
-    const el = items && target && document.getElementById(target)
-    if (el) { el.scrollIntoView(); el.focus({ preventScroll: true }) }
-  }, [items, target])
 
   const pending = isMigrationPending(list.error) || isMigrationPending(summary.error)
 
@@ -102,14 +119,7 @@ export default function BankCorrections() {
             {items?.length === 0 && (
               <EmptyState icon="undo" title="No corrections yet" body="Mark a decision as wrong in a case timeline, and later similar cases will use it." />
             )}
-            {items?.length > 0 && (
-              <>
-                {target && !items.some((c) => c.id === target) && <p className="mb-3 text-sm text-ink-muted">The linked correction is no longer in this list.</p>}
-                <ul aria-label="Corrections, newest first" className="space-y-4">
-                  {items.map((item) => <Correction key={item.id} item={item} current={item.id === target} />)}
-                </ul>
-              </>
-            )}
+            {items?.length > 0 && <CorrectionList items={items} target={target} />}
           </div>
         </>
       )}

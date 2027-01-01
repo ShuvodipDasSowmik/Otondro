@@ -16,7 +16,8 @@
     "scoreboard": "node scripts/scoreboard.js",
     "smoke-run": "node scripts/smoke-run.js",
     "prepare:docs": "node scripts/prepare-docs.js",
-    "rule-sheets": "node scripts/rule-sheets.js"
+    "rule-sheets": "node scripts/rule-sheets.js",
+    "train-shadow": "node scripts/train-shadow.js"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.2.1",

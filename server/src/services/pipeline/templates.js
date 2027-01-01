@@ -49,6 +49,20 @@ const OUTCOMES = {
   },
 };
 
+// The stolen money went to a shop and we did not freeze it. It did not "leave": it is there, for an officer to look at.
+const AT_A_SHOP = {
+  LOST: {
+    en: (v) => `We are sorry. The money${v.shopPart} was paid to a shop or merchant account. We have not frozen it, because we do not freeze a merchant's account on our own. A bank officer must review it. Please ask your bank to raise a payment dispute (chargeback), and report this to the police.${v.shopRest}`,
+    bn: (v) => `আমরা দুঃখিত। ${v.shopPartBn}টাকা একটি দোকান বা মার্চেন্ট অ্যাকাউন্টে পরিশোধ করা হয়েছে। আমরা নিজে থেকে কোনো মার্চেন্টের অ্যাকাউন্ট আটকাই না, তাই টাকাটি আটকানো হয়নি। ব্যাংকের একজন কর্মকর্তাকে বিষয়টি পর্যালোচনা করতে হবে। অনুগ্রহ করে আপনার ব্যাংকে লেনদেন নিয়ে আপত্তি (ডিসপিউট বা চার্জব্যাক) জানান এবং পুলিশে অভিযোগ করুন।${v.shopRestBn}`,
+    line: (v) => `${v.shopPartBn}টাকা দোকানের অ্যাকাউন্টে আছে কি না তা কর্মকর্তা দেখবেন; আমরা আটকাইনি।`,
+  },
+  REJECTED: {
+    en: (v) => `We checked your report. The money${v.shopPart} was paid to a shop or merchant account, and our check did not show a theft. We have not frozen it, because we do not freeze a merchant's account on our own. A bank officer must review it. If there is a problem with what you bought, please ask your bank to raise a payment dispute (chargeback).`,
+    bn: (v) => `আমরা আপনার অভিযোগ যাচাই করেছি। ${v.shopPartBn}টাকা একটি দোকান বা মার্চেন্ট অ্যাকাউন্টে পরিশোধ করা হয়েছে, এবং আমাদের যাচাইয়ে চুরির প্রমাণ পাওয়া যায়নি। আমরা নিজে থেকে কোনো মার্চেন্টের অ্যাকাউন্ট আটকাই না, তাই টাকাটি আটকানো হয়নি। ব্যাংকের একজন কর্মকর্তাকে বিষয়টি পর্যালোচনা করতে হবে। কেনাকাটা নিয়ে সমস্যা থাকলে আপনার ব্যাংকে লেনদেন নিয়ে আপত্তি (ডিসপিউট বা চার্জব্যাক) জানান।`,
+    line: () => 'আমরা টাকা আটকাইনি; ব্যাংকের কর্মকর্তা বিষয়টি দেখবেন।',
+  },
+};
+
 // CN-02: somebody who doesn't own the account hears only that the report arrived and what to do next.
 const NOT_THE_OWNER = {
   en: () => 'We received your report and have looked into it. For privacy we can only share the details with the owner of the account. Please ask them to contact their bank with this reference.',
@@ -66,7 +80,12 @@ function parts(values) {
   const frozen = Number(values.amountFrozen) || 0;
   const stolen = Number(values.stolenTotal) || 0;
   const banks = (values.banks ?? []).join(', ');
+  const shop = (values.shops ?? []).reduce((total, s) => total + s.amount, 0);
   return {
+    shopPart: shop ? ` (${taka(shop)})` : '',
+    shopPartBn: shop ? `${taka(shop)} ` : '',
+    shopRest: stolen > shop ? ' The rest of the money could not be held either.' : '',
+    shopRestBn: stolen > shop ? ' বাকি টাকাও আটকানো যায়নি।' : '',
     frozen: taka(frozen),
     held: taka(frozen || stolen),
     where: banks ? ` at ${banks}` : '',
@@ -82,7 +101,7 @@ function parts(values) {
 
 // Optional values.freezes [{accountId, bank, amount, documentId}] and values.unsure [string] add detail.
 function report(outcome, values) {
-  const { caseRef, reason, nextSteps, freezes = [], unsure = [], banks = [], accountsFrozen } = values;
+  const { caseRef, reason, nextSteps, freezes = [], unsure = [], banks = [], accountsFrozen, shops = [] } = values;
   const frozen = Number(values.amountFrozen) || 0;
   const stolen = Number(values.stolenTotal) || 0;
   const count = accountsFrozen ?? freezes.length;
@@ -99,6 +118,10 @@ function report(outcome, values) {
       `${f.accountId}${f.bank ? ` (${f.bank})` : ''} ${taka(f.amount)}${f.documentId ? ` under ${f.documentId}` : ''}`);
     sentences.push(`Freezes: ${list.join('; ')}.`);
   }
+  if (shops.length) {
+    const list = shops.map((s) => `${s.accountId}${s.bank ? ` (${s.bank})` : ''} ${taka(s.amount)}`);
+    sentences.push(`Paid to a merchant account: ${list.join('; ')}. Not frozen by design; needs officer review (dispute or chargeback).`);
+  }
   const sentence = (label, text) => text && sentences.push(`${label}: ${String(text).replace(/[.\s]+$/, '')}.`);
   sentence('Reason', reason);
   sentence('Unsure', unsure.join('; '));
@@ -106,9 +129,11 @@ function report(outcome, values) {
   return sentences.join(' ');
 }
 
+// Optional values.shops [{accountId, bank, amount}]: stolen money paid to a shop that we did not freeze.
 /** @returns {{messageToCaller: string, reportToBank: string}} texts for one outcome. */
 export function renderTemplate(outcome, language, values = {}) {
-  const text = values.ownerOnly ? NOT_THE_OWNER : OUTCOMES[outcome] ?? FALLBACK;
+  const atShop = values.shops?.length ? AT_A_SHOP[outcome] : undefined;
+  const text = values.ownerOnly ? NOT_THE_OWNER : atShop ?? OUTCOMES[outcome] ?? FALLBACK;
   const v = parts(values);
   const bangla = isBangla(language);
   const lines = [bangla ? text.bn(v) : text.en(v)];
