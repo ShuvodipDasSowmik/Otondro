@@ -91,3 +91,17 @@ export const rejectOfficer = (userId) => request('POST', `/api/admin/officers/${
 
 export const bankDocuments = () => request('GET', '/api/bank/documents')
 export const bankDocument = (documentId) => request('GET', `/api/bank/documents/${id(documentId)}`)
+
+// Drops empty values, so { flag: '' } is not sent.
+const query = (params = {}) => {
+  const search = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString()
+  return search ? `?${search}` : ''
+}
+
+export const bankCases = (params) => request('GET', `/api/bank/cases${query(params)}`)
+export const bankCase = (caseId) => request('GET', `/api/bank/cases/${id(caseId)}`)
+export const bankFreezes = (params) => request('GET', `/api/bank/freezes${query(params)}`)
+export const bankNotices = () => request('GET', '/api/bank/notices')
+export const createNotice = ({ title, body }) => request('POST', '/api/bank/notices', { title, body })
+export const replaceNotice = (noticeId, { title, body }) => request('PUT', `/api/bank/notices/${id(noticeId)}`, { title, body })
+export const deleteNotice = (noticeId) => request('DELETE', `/api/bank/notices/${id(noticeId)}`)

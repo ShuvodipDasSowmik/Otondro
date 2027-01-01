@@ -1,0 +1,63 @@
+// PART B (decision + action): one step of a case: buildCaseFile (A) → decide → checkPlan → executePlan (B).
+// One step per case at a time; a burst of events leads to one more step, not many.
+import { query } from '../../db.js';
+import { addStep, recordFailure } from '../caseRecords.js';
+import { bankOfAccount } from '../cityActions.js';
+import { checkPlan, executePlan, noteFreezeAccepted } from './actions.js';
+import { buildCaseFile } from './caseFile.js';
+import { decide } from './decide.js';
+import { coalesce } from './locks.js';
+import { getRuleSheet } from './ruleSheet.js';
+import { Plan } from './types.js';
+
+let toldNotBuilt = false;
+
+async function loadSheets(file) {
+  const accounts = [file.releaseTarget?.accountId, ...file.freezes.map((f) => f.accountId)].filter(Boolean);
+  const banks = new Set([...file.holders.map((h) => h.bankId), ...(await Promise.all(accounts.map(bankOfAccount)))]);
+  banks.delete(null);
+  return Object.fromEntries(await Promise.all([...banks].map(async (bank) => [bank, await getRuleSheet(bank, file.runPk)])));
+}
+
+async function step(caseId) {
+  let file;
+  try {
+    file = await buildCaseFile(caseId);
+  } catch (err) {
+    if (!err.message.includes('not built yet')) throw err;
+    if (!toldNotBuilt) console.warn(err.message);
+    toldNotBuilt = true;
+    return;
+  }
+  const sheets = await loadSheets(file);
+  await noteFreezeAccepted(file, sheets);
+  const plan = Plan.parse(await decide(file, { sheets }));
+  const checked = checkPlan(file, plan, sheets);
+  await executePlan(file, checked.plan, checked.blocked);
+}
+
+// Saved so that the timeline and the failure list show it. Saving must not hide the real error.
+async function recordProblem(caseId, runPk, err) {
+  try {
+    const detail = `${err.code ?? err.name}: ${err.message}`.slice(0, 500);
+    await recordFailure({ runPk, caseId, kind: 'pipeline_error', detail });
+    await addStep(caseId, { actor: 'system', title: 'A step of the case failed', detail, unsure: true });
+  } catch (dbErr) {
+    console.error('could not record a pipeline failure:', dbErr.message);
+  }
+}
+
+/** Not re-entrant: never await it from inside a step of the same case. */
+export function advanceCase(caseId, { trigger } = {}) {
+  return coalesce(caseId, async () => {
+    const { rows } = await query('SELECT run_pk, status FROM cases WHERE id = $1', [caseId]);
+    if (!rows[0] || rows[0].status === 'closed') return;
+    try {
+      await step(caseId);
+    } catch (err) {
+      console.error(`case ${caseId} (${trigger ?? 'event'}): ${err.message}`);
+      await recordProblem(caseId, rows[0].run_pk, err);
+      throw err; // the worker retries
+    }
+  });
+}

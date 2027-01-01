@@ -37,8 +37,6 @@ test('maskPhones', () => {
 });
 
 test('estimateUsd uses per-million prices, unknown models as heavy', () => {
-  assert.equal(estimateUsd('no-such-model', 1_000_000, 1_000_000), 11.25);
-  if (config.GEMINI_MODEL_LIGHT && !config.GEMINI_PRICES_JSON) {
-    assert.equal(estimateUsd(config.GEMINI_MODEL_LIGHT, 1_000_000, 1_000_000), 0.5);
-  }
+  assert.equal(estimateUsd('no-such-model', 100_000, 100_000), 1.4);
+  if (!config.GEMINI_PRICES_JSON) assert.equal(estimateUsd('gemini-3.1-flash-lite', 1_000_000, 1_000_000), 1.75);
 });

@@ -52,11 +52,42 @@ Middleware for later bank routes: `requireAuth` → `requireRole('bank_officer')
 | GET | `/api/admin/documents` | admin | none | `{ "documents": [DocumentSummary & { "prepareError": string \| null }], "totals": { "all", "prepared", "pdf", "viaLlm", "ruleCards", "costUsd" } }` |
 | POST | `/api/admin/documents/sync` | admin | `{ "force"?: bool }` | `202 { "started": true }` (runs in the background; 409 `SYNC_RUNNING` if one is going) |
 
+### Bank portal: cases, freezes, notices (F15, F16)
+All officer routes: `requireAuth → requireRole('bank_officer') → requireBankAccess`; scope = `req.auth.bankId` only.
+A case concerns a bank when the bank is in `cases.banks`. Default: cases of the most recent run (`?run=all` for every run, `?run=R-3` for one).
+
+`CaseSummary`: `{ "id", "runId", "cityCaseId", "title", "summary", "kind", "status": "open|closing|closed", "outcome": string|null, "banks": [string], "amountAtStake": int|null, "flags": ["urgent"|"unsure"|"linked"], "costUsd": number, "openedCityAt", "updatedAt" }`
+
+| Method | Path | Auth | Request | Response |
+|---|---|---|---|---|
+| GET | `/api/bank/cases` | officer | `?status=open\|closed&flag=urgent\|unsure\|linked&run=` | `{ "runId": string\|null, "cases": [CaseSummary] }` newest first |
+| GET | `/api/bank/cases/:id` | officer | none | see below. 404 if the case doesn't concern this bank |
+| GET | `/api/bank/freezes` | officer | `?status=` | `{ "freezes": [{ "id", "caseId", "cityFreezeId", "accountId", "bankId", "amount", "kind", "status", "basis", "expiresCityAt", "createdAt" }] }`: freezes on this bank's accounts, or in cases that concern this bank |
+| GET | `/api/bank/notices` | officer | none | `{ "notices": [{ "id", "title", "body", "timesQuoted", "lastCaseId", "createdAt", "updatedAt" }] }` (not deleted) |
+| POST | `/api/bank/notices` | officer | `{ "title" (1–120), "body" (1–600) }` | `201 { "notice" }` |
+| PUT | `/api/bank/notices/:id` | officer | `{ "title", "body" }` | `{ "notice" }` (replace). 404 if another bank's |
+| DELETE | `/api/bank/notices/:id` | officer | none | `{ "ok": true }` (soft delete: `deleted_at`). The next AI answer stops using it |
+
+`GET /api/bank/cases/:id` response:
+```json
+{ "case": CaseSummary & { "unsureAbout": [string], "messageToCaller": string|null, "reportToBank": string|null, "closedCityAt": string|null },
+  "steps": [{ "id", "cityAt", "actor": "event|ai|action|result|caller|officer|system", "title", "detail", "result", "evidenceIds": [string], "documentId": string|null, "confidence": number|null, "unsure": bool, "data": {} | null }],
+  "messages": [{ "id", "cityMessageId", "bankId", "customerName", "language", "text", "transferRef", "attachments": [], "reply": string|null, "createdAt" }],
+  "freezes": [ ...same shape as /api/bank/freezes ],
+  "trail": { "hops": [{ "ref", "from", "fromBank", "to", "toBank", "amount", "at", "frozen": bool }] } | null,
+  "links": [{ "caseId", "accountId", "reason" }],
+  "visibility": { "hiddenFields": [string], "reason": string } }
+```
+`steps[].data` keys (the pipeline writes them, the CaseDetail screen reads them): `factorsFor`, `factorsAgainst`, `unsureAbout` (arrays of strings: render "Why this decision"), `blocked: true` + `action` + `reason` (a blocked AI proposal; title starts "AI proposed"), `injection` or `givesOrders` (text that tried to instruct the system), `correction` (`{ id, reason, matchedOn: [string] }`: an officer correction applied), `attachments` (files of a caller answer), `bankId` (the bank the step is about; used for redaction).
+
+Cross-bank rule (R40): a bank sees everything about its own customers and accounts; for another bank's customers the server replaces `customerName` with the bank name ("Doel Wallet customer") and masks account ids to the bank prefix + last 2 characters (`DW-••90`) unless the account is at the viewing bank; `visibility` says what was hidden and why. `trail` comes from `cases.investigation` (written by the pipeline); `null` until it exists.
+
 ### Internal service interfaces (server only, used by the event engine)
 - `readPdf(buffer, { runPk?, caseId?, purpose })` → `{ text, fields: { transferRefs, accounts, amounts, dates }, via: "pdf_text_layer" | "tesseract" | "llm", confidence, pages, language, costUsd, cached }` (order: cache → text layer → Tesseract → Gemini; see README) (`server/src/services/pdfText.js`)
 - `findRules({ bankId, action?, topic?, runPk? })` → `[RuleCard & { effective, docType, appliesToAll }]` in precedence order (`server/src/services/bankRules.js`)
 - `applyRuleChange(runPk, ruleChangeEvent)` → `{ documentId, withdrawn, freezesUnderReview }` (`bankRules.js`)
 - `generateJson({ tier, system, parts, schema, jsonSchema, stage, runPk?, caseId? })` → `{ data, usage: { tokensIn, tokensOut, usd, model, latencyMs } }` (data zod-validated, cost logged; `server/src/services/llm.js`)
+- **Case pipeline interface** (`server/src/services/pipeline/types.js`, plan `docs/plans/M-case-pipeline.md`): Part A `buildCaseFile(caseId)` → `CaseFile`; Part B `decide(CaseFile)` → `Plan`, `executePlan(CaseFile, Plan)`, `answerMessage(event, ctx, reading)`, `renderTemplate(outcome, language, values)`. Handlers registered in `pipeline/index.js` when `PIPELINE=on`.
 - All city calls go through `cityClient.js`, which throttles to < 10 requests/second (the city answers `SLOW_DOWN` above that).
 
 ## Byte City event API (public, not under `/api`)

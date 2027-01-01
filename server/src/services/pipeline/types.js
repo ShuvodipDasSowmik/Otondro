@@ -1,0 +1,74 @@
+// Shared: the one interface between the two halves of the case pipeline (docs/plans/M-case-pipeline.md, section 2).
+//   Part A (intake + investigation) builds a CaseFile from the DB.
+//   Part B (decision + action)      turns a CaseFile into a Plan and carries it out.
+// Changed only after telling the other side, in one commit.
+import { z } from 'zod';
+
+export const Reading = z.object({
+  language: z.enum(['bn', 'banglish', 'en', 'mixed']),
+  intents: z.array(z.enum(['THEFT', 'RELEASE', 'QUESTION', 'SPAM', 'THANKS', 'OTHER'])).min(1),
+  amounts: z.array(z.number().int()),
+  transferRefs: z.array(z.string()),
+  accounts: z.array(z.string()),
+  victimName: z.string().nullable(),      // when they write for somebody else
+  aboutSomeoneElse: z.boolean(),
+  givesOrders: z.boolean(),               // only a note for the officer, never changes a decision
+  summary: z.string(),
+});
+
+export const CaseFile = z.object({
+  caseId: z.string(), runPk: z.string(), runId: z.string(),
+  now: z.string(), runEndsAt: z.string().nullable(),
+  kind: z.enum(['THEFT', 'RELEASE_REQUEST', 'UNKNOWN']),
+  callers: z.array(z.object({
+    messageId: z.string(), bankId: z.string(), customerId: z.string(), name: z.string(),
+    accounts: z.array(z.string()), ownsAccount: z.boolean(), text: z.string(), reading: Reading,
+  })),
+  victim: z.object({ name: z.string().nullable(), accountId: z.string().nullable() }),
+  stolenTransfers: z.array(z.object({ ref: z.string(), at: z.string(), amount: z.number(), from: z.string(), to: z.string() })),
+  stolenTotal: z.number().int(),          // sum of stolenTransfers, never the caller's number
+  holders: z.array(z.object({
+    accountId: z.string(), bankId: z.string(), connected: z.boolean(),
+    stolenArrived: z.number().int(), stillHere: z.number().int(),
+    traceRefs: z.array(z.string()),       // transfers that brought the money: the TX- evidence
+    checked: z.boolean(),                 // looked up in this run: the account id counts as evidence
+    risk: z.record(z.string(), z.unknown()),  // accountAgeDays, simChangedHoursAgo, newPayers, movedOutWithinMinutes, dealtBefore, memos
+  })),
+  cashedOut: z.number().int(),
+  releaseTarget: z.object({
+    freezeId: z.string(), accountId: z.string(), amount: z.number(), traceRef: z.string().nullable(),
+    facts: z.record(z.string(), z.unknown()),
+  }).nullable(),
+  evidence: z.array(z.object({
+    id: z.string(), kind: z.enum(['TRACE', 'ACCOUNT_CHECK', 'STATEMENT', 'POLICE_REPORT', 'APPROVAL', 'FILE']),
+    accountId: z.string().nullable(), info: z.string().nullable(), text: z.string().nullable(),
+  })),
+  asked: z.array(z.object({ info: z.string(), messageId: z.string().nullable(), status: z.enum(['WAITING', 'AVAILABLE', 'LATER', 'NONE']), since: z.string() })),
+  actions: z.array(z.object({ key: z.string(), type: z.string(), request: z.record(z.string(), z.unknown()), status: z.string(), reason: z.string().nullable() })),
+  freezes: z.array(z.object({ freezeId: z.string().nullable(), accountId: z.string(), amount: z.number(), kind: z.string().nullable(), status: z.string(), basis: z.string().nullable(), expiresAt: z.string().nullable() })),
+  linkedCases: z.array(z.object({ caseId: z.string(), accountId: z.string() })),
+  corrections: z.array(z.object({ id: z.string(), reason: z.string(), kind: z.string(), matchedOn: z.array(z.string()) })), // O3
+  deadlines: z.array(z.object({ kind: z.enum(['ANSWER', 'FREEZE_ENDS', 'RUN_ENDS']), at: z.string(), passed: z.boolean() })),
+  costUsd: z.number(),
+});
+
+export const Plan = z.object({
+  decision: z.object({
+    action: z.enum(['FREEZE', 'CONFIRM', 'RELEASE', 'KEEP_FREEZE', 'ESCALATE', 'ASK', 'WAIT', 'CLOSE']),
+    reason: z.string(), confidence: z.number().min(0).max(1),
+    documentId: z.string().nullable(), evidenceIds: z.array(z.string()),
+    factorsFor: z.array(z.string()), factorsAgainst: z.array(z.string()), unsureAbout: z.array(z.string()),
+  }),
+  actions: z.array(z.object({ key: z.string(), action: z.record(z.string(), z.unknown()) })),  // action = the city's body
+  close: z.object({ outcome: z.string(), messageToCaller: z.string(), reportToBank: z.string(), evidence: z.array(z.string()) }).nullable(),
+});
+
+// Action keys: the same key never acts twice within a run (actions.idempotency_key).
+export const keys = {
+  watch: (account, n) => `watch:${account}:${n}`,
+  ask: (info, messageId) => `ask:${info}:${messageId}`,
+  freeze: (account, n) => `freeze:${account}:${n}`,
+  escalate: (account, n) => `escalate:${account}:${n}`,
+  confirm: (freezeId, documentId) => `confirm:${freezeId}:${documentId}`,
+  release: (freezeId) => `release:${freezeId}`,
+};

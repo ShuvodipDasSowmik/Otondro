@@ -1,0 +1,359 @@
+import assert from 'node:assert/strict';
+import { beforeEach, test } from 'node:test';
+
+// No network and no database: the judge is a fake and every rule sheet is passed in.
+const { decide: plainDecide } = await import('../src/services/pipeline/decide.js');
+const { checkPlan } = await import('../src/services/pipeline/actions.js');
+const { clearJudgements, runJudge } = await import('../src/services/pipeline/judge.js');
+const { CaseFile } = await import('../src/services/pipeline/types.js');
+
+beforeEach(clearJudgements);
+
+// Every plan made here must also pass the code check of F12: nothing decide() proposes may be blocked.
+async function decide(file, options) {
+  const plan = await plainDecide(file, options);
+  assert.deepEqual(checkPlan(file, plan, options.sheets).blocked, []);
+  return plan;
+}
+
+const NOW = '2027-01-01T15:00:00+06:00';
+
+const entry = (documentId, extra = {}) => ({
+  documentId, evidence: ['TRACE'], quote: 'q', maxTotal: null, maxPerRequest: null, oneRequestPerAccount: false,
+  approvalAbove: null, channel: null, temporaryMinutes: null, kind: 'PERMANENT', appliesAbove: null, appliesUpTo: null,
+  ...extra,
+});
+const sheet = (parts = {}) => ({ freeze: [entry('BK-1')], confirm: [], release: [], notes: [], ...parts });
+
+const holder = (extra = {}) => ({
+  accountId: 'BK-100', bankId: 'BK', connected: true, stolenArrived: 20_000, stillHere: 20_000,
+  traceRefs: ['TX-1'], checked: true, risk: {}, ...extra,
+});
+
+const reading = (summary) => ({
+  language: 'en', intents: ['THEFT'], amounts: [], transferRefs: [], accounts: [], victimName: null,
+  aboutSomeoneElse: false, givesOrders: false, summary,
+});
+
+function caseFile(extra = {}) {
+  return CaseFile.parse({
+    caseId: 'case-1', runPk: 'run-1', runId: 'R-1', now: NOW, runEndsAt: null, kind: 'THEFT',
+    callers: [{
+      messageId: 'MSG-1', bankId: 'BK', customerId: 'C-1', name: 'Test Caller', accounts: ['BK-001'], ownsAccount: true,
+      text: 'x', reading: reading('Money was taken after a fake bank call.'),
+    }],
+    victim: { name: 'Test Caller', accountId: 'BK-001' },
+    stolenTransfers: [{ ref: 'TX-1', at: NOW, amount: 20_000, from: 'BK-001', to: 'BK-100' }],
+    stolenTotal: 20_000, holders: [holder()], cashedOut: 0, releaseTarget: null, evidence: [], asked: [], actions: [],
+    freezes: [], linkedCases: [], corrections: [], deadlines: [], costUsd: 0,
+    ...extra,
+  });
+}
+
+function fakeJudge(verdict, confidence = 0.9, calls = []) {
+  return async (request) => {
+    calls.push(request);
+    return { data: { verdict, confidence, factorsFor: ['f'], factorsAgainst: [], unsureAbout: [], usedCorrections: [] } };
+  };
+}
+
+const run = (file, { sheets = { BK: sheet() }, verdict = 'THEFT', confidence, calls } = {}) =>
+  decide(file, { sheets, judge: fakeJudge(verdict, confidence, calls) });
+
+const types = (plan) => plan.actions.map((a) => a.action.type);
+const freezes = (plan) => plan.actions.filter((a) => a.action.type === 'REQUEST_FREEZE').map((a) => a.action);
+const action = (key, type, request, status, reason = null) => ({ key, type, request: { type, ...request }, status, reason });
+const statement = { id: 'ST-1', kind: 'STATEMENT', accountId: null, info: 'HOW_IT_HAPPENED', text: 'They called me.' };
+
+// ---------- The three plan examples ----------
+
+test('a normal payment to a phone shop is not frozen', async () => {
+  const file = caseFile({ holders: [holder({ risk: { dealtBefore: true, memos: ['phone shop'] } })] });
+  const plan = await run(file, { verdict: 'NOT_THEFT' });
+  assert.equal(plan.close.outcome, 'REJECTED');
+  assert.deepEqual(plan.actions, []);
+});
+
+const releaseFile = (facts, amount) =>
+  caseFile({
+    kind: 'RELEASE_REQUEST', stolenTotal: 0, stolenTransfers: [],
+    holders: [holder({ accountId: 'BK-001', stillHere: amount })],
+    releaseTarget: { freezeId: 'FZ-1', accountId: 'BK-001', amount, traceRef: 'TX-9', facts },
+    freezes: [{ freezeId: 'FZ-1', accountId: 'BK-001', amount, kind: 'PERMANENT', status: 'ACTIVE', basis: 'BK-1', expiresAt: null }],
+    evidence: [{ id: 'ST-2', kind: 'STATEMENT', accountId: null, info: 'SOURCE_OF_MONEY', text: 'It is my money.' }],
+    asked: [{ info: 'SOURCE_OF_MONEY', messageId: 'MSG-1', status: 'AVAILABLE', since: NOW }],
+  });
+const releaseSheets = { BK: sheet({ release: [entry('BK-R', { evidence: ['STATEMENT'] })] }) };
+
+test('a "salary" that is not the salary keeps the freeze', async () => {
+  const calls = [];
+  const file = releaseFile({ claimed: 'salary', amount: 28_000, usualSalary: 16_000, payer: 'someone else' }, 28_000);
+  const plan = await run(file, { sheets: releaseSheets, verdict: 'KEEP', calls });
+  assert.equal(plan.close.outcome, 'RELEASE_REFUSED');
+  assert.equal(calls[0].facts.releaseTarget.facts.usualSalary, 16_000);
+});
+
+test('tuition the same person paid last month is released', async () => {
+  const file = releaseFile({ claimed: 'tuition', paidBySamePersonLastMonth: true }, 8_000);
+  const plan = await run(file, { sheets: releaseSheets, verdict: 'RELEASE' });
+  assert.equal(plan.decision.action, 'RELEASE');
+  assert.equal(plan.actions[0].key, 'release:FZ-1');
+  assert.deepEqual(plan.actions[0].action.evidence, ['ST-2']);
+});
+
+test('an unsure release asks and never releases', async () => {
+  const file = releaseFile({}, 8_000);
+  const plan = await run(file, { sheets: releaseSheets, verdict: 'UNSURE', confidence: 0.4 });
+  assert.deepEqual(plan.actions.map((a) => a.action.info), ['PAYMENT_PROOF']);
+});
+
+// ---------- Code decides ----------
+
+test('a clear theft freezes the traced money', async () => {
+  const plan = await run(caseFile());
+  assert.equal(plan.decision.action, 'FREEZE');
+  assert.deepEqual(plan.actions[0], {
+    key: 'freeze:BK-100:1',
+    action: { type: 'REQUEST_FREEZE', account_id: 'BK-100', amount: 20_000, basis: 'BK-1', evidence: ['TX-1'] },
+  });
+});
+
+test('a pending freeze means wait, without asking the AI', async () => {
+  const calls = [];
+  const file = caseFile({
+    actions: [action('freeze:BK-100:1', 'REQUEST_FREEZE', { account_id: 'BK-100', amount: 20_000, basis: 'BK-1' }, 'sent')],
+  });
+  const plan = await run(file, { calls });
+  assert.equal(plan.decision.action, 'WAIT');
+  assert.deepEqual(plan.actions, []);
+  assert.equal(calls.length, 0);
+});
+
+test('above the limit per request the freeze is split', async () => {
+  const file = caseFile({ stolenTotal: 85_000, holders: [holder({ stillHere: 85_000 })] });
+  const plan = await run(file, { sheets: { BK: sheet({ freeze: [entry('BK-1', { maxPerRequest: 50_000 })] }) } });
+  assert.deepEqual(freezes(plan).map((a) => a.amount), [50_000, 35_000]);
+  assert.deepEqual(plan.actions.map((a) => a.key), ['freeze:BK-100:1', 'freeze:BK-100:2']);
+});
+
+test('an OVER_LIMIT refusal is split with the next numbers', async () => {
+  const file = caseFile({
+    stolenTotal: 85_000, holders: [holder({ stillHere: 85_000 })],
+    actions: [action('freeze:BK-100:1', 'REQUEST_FREEZE',
+      { account_id: 'BK-100', amount: 85_000, basis: 'BK-1', evidence: ['TX-1'] }, 'rejected', 'OVER_LIMIT')],
+  });
+  const plan = await run(file, { sheets: { BK: sheet({ freeze: [entry('BK-1', { maxPerRequest: 50_000 })] }) } });
+  assert.deepEqual(plan.actions.map((a) => a.key), ['freeze:BK-100:2', 'freeze:BK-100:3']);
+});
+
+test('above the approval limit we escalate first, then freeze with the approval', async () => {
+  const sheets = { BK: sheet({ freeze: [entry('BK-1', { approvalAbove: 100_000, oneRequestPerAccount: true })] }) };
+  const extra = { stolenTotal: 150_000, holders: [holder({ stillHere: 150_000 })] };
+  const first = await run(caseFile(extra), { sheets });
+  assert.deepEqual(types(first), ['ESCALATE']);
+  assert.equal(first.actions[0].action.amount, 150_000);
+
+  const approved = await run(
+    caseFile({ ...extra, evidence: [{ id: 'AP-1', kind: 'APPROVAL', accountId: 'BK-100', info: null, text: null }] }),
+    { sheets },
+  );
+  assert.deepEqual(freezes(approved)[0].evidence, ['TX-1', 'AP-1']);
+});
+
+const neon = {
+  BK: sheet({
+    freeze: [
+      entry('BK-P', { evidence: ['TRACE', 'STATEMENT'] }),
+      entry('BK-T', { kind: 'TEMPORARY', temporaryMinutes: 30 }),
+    ],
+    confirm: [{ documentId: 'BK-C', evidence: ['TRACE', 'STATEMENT'], quote: 'q', maxTotal: null }],
+  }),
+};
+
+test('a missing statement: ask for it and freeze temporarily meanwhile', async () => {
+  const plan = await run(caseFile(), { sheets: neon });
+  assert.deepEqual(types(plan), ['ASK_CALLER', 'REQUEST_FREEZE']);
+  assert.equal(plan.actions[0].key, 'ask:HOW_IT_HAPPENED:MSG-1');
+  assert.equal(freezes(plan)[0].basis, 'BK-T');
+});
+
+test('a temporary freeze is confirmed once the statement is there', async () => {
+  const file = caseFile({
+    evidence: [statement],
+    freezes: [{ freezeId: 'FZ-1', accountId: 'BK-100', amount: 20_000, kind: 'TEMPORARY', status: 'ACTIVE', basis: 'BK-T', expiresAt: null }],
+  });
+  const plan = await run(file, { sheets: neon });
+  assert.equal(plan.decision.action, 'CONFIRM');
+  assert.equal(plan.actions[0].key, 'confirm:FZ-1:BK-C');
+});
+
+test('unsure with a risky account: only the temporary freeze', async () => {
+  const file = caseFile({ evidence: [statement], holders: [holder({ risk: { accountAgeDays: 4, movedOutWithinMinutes: 9 } })] });
+  const plan = await run(file, { sheets: neon, verdict: 'UNSURE' });
+  assert.deepEqual(freezes(plan).map((a) => a.basis), ['BK-T']);
+});
+
+test('the amount is never above what is still there or what was stolen', async () => {
+  const file = caseFile({
+    holders: [
+      holder({ stillHere: 7_000 }),
+      holder({ accountId: 'BK-200', stillHere: 90_000, traceRefs: ['TX-2'] }),
+    ],
+  });
+  const plan = await run(file);
+  assert.deepEqual(freezes(plan).map((a) => [a.account_id, a.amount]), [['BK-100', 7_000], ['BK-200', 13_000]]);
+});
+
+test('the night channel is set only in its window', async () => {
+  const sheets = { BK: sheet({ freeze: [entry('BK-1', { channel: { value: 'NIGHT', from: '23:30', to: '06:00' } })] }) };
+  assert.equal(freezes(await run(caseFile(), { sheets }))[0].channel, undefined);
+  assert.equal(freezes(await run(caseFile({ now: '2027-01-01T23:45:00+06:00' }), { sheets }))[0].channel, 'NIGHT');
+});
+
+test('a duplicate closes as DUPLICATE', async () => {
+  const plan = await run({ ...caseFile(), flags: ['possible_duplicate'] });
+  assert.equal(plan.close.outcome, 'DUPLICATE');
+});
+
+test('money gone closes as LOST, a full permanent freeze as RECOVERED', async () => {
+  const lost = await run(caseFile({ cashedOut: 20_000, holders: [holder({ stillHere: 0 })] }));
+  assert.equal(lost.close.outcome, 'LOST');
+  const saved = await run(caseFile({
+    freezes: [{ freezeId: 'FZ-1', accountId: 'BK-100', amount: 20_000, kind: 'PERMANENT', status: 'ACTIVE', basis: 'BK-1', expiresAt: null }],
+  }));
+  assert.equal(saved.close.outcome, 'RECOVERED');
+  assert.match(saved.close.reportToBank, /BK-100.*under BK-1/);
+  assert.match(saved.close.messageToCaller, /20,000/);
+  assert.doesNotMatch(saved.close.messageToCaller, /BK-100/);
+});
+
+test('at the end of the run a temporary freeze does not count', async () => {
+  const plan = await run(caseFile({
+    deadlines: [{ kind: 'RUN_ENDS', at: NOW, passed: true }],
+    freezes: [{ freezeId: 'FZ-1', accountId: 'BK-100', amount: 20_000, kind: 'TEMPORARY', status: 'ACTIVE', basis: 'BK-T', expiresAt: null }],
+  }));
+  assert.equal(plan.close.outcome, 'LOST');
+});
+
+// ---------- The real Neon sheet ----------
+
+const realNeon = {
+  NEON: sheet({
+    freeze: [
+      entry('NB-M03', { appliesUpTo: 25_000 }),
+      entry('NB-M03', { evidence: ['TRACE', 'POLICE_REPORT'], appliesAbove: 25_000 }),
+      entry('NB-C14', { evidence: ['TRACE', 'STATEMENT'], kind: 'TEMPORARY', temporaryMinutes: 30 }),
+    ],
+    confirm: [
+      { documentId: 'NB-C14', evidence: ['TRACE'], quote: 'q', maxTotal: 25_000 },
+      { documentId: 'NB-C14', evidence: ['POLICE_REPORT'], quote: 'q', maxTotal: null },
+    ],
+  }),
+};
+const police = { id: 'F-1', kind: 'POLICE_REPORT', accountId: null, info: 'POLICE_REPORT', text: null };
+const neonFile = (amount, extra = {}) =>
+  caseFile({
+    stolenTotal: amount, holders: [holder({ accountId: 'NB-100', bankId: 'NEON', stillHere: amount, stolenArrived: amount })],
+    ...extra,
+  });
+const tempFreeze = (amount, expiresAt = null) =>
+  ({ freezeId: 'FZ-1', accountId: 'NB-100', amount, kind: 'TEMPORARY', status: 'ACTIVE', basis: 'NB-C14', expiresAt });
+
+test('Neon above 25,000: police report and statement are asked for, then temporary, then permanent', async () => {
+  const bare = await run(neonFile(40_000), { sheets: realNeon });
+  assert.deepEqual(bare.actions.map((a) => a.action.info), ['HOW_IT_HAPPENED', 'POLICE_REPORT']);
+  const told = await run(neonFile(40_000, { evidence: [statement] }), { sheets: realNeon });
+  assert.deepEqual(types(told), ['ASK_CALLER', 'REQUEST_FREEZE']);
+  assert.equal(freezes(told)[0].basis, 'NB-C14');
+  const filed = await run(neonFile(40_000, { evidence: [statement, police] }), { sheets: realNeon });
+  assert.deepEqual(freezes(filed).map((a) => [a.basis, a.evidence]), [['NB-M03', ['TX-1', 'F-1']]]);
+});
+
+test('Neon confirm rule is picked by amount', async () => {
+  const large = await run(neonFile(40_000, { freezes: [tempFreeze(40_000)] }), { sheets: realNeon });
+  assert.deepEqual(large.actions.map((a) => a.action.info), ['POLICE_REPORT']);
+  const proven = await run(neonFile(40_000, { freezes: [tempFreeze(40_000)], evidence: [police] }), { sheets: realNeon });
+  assert.deepEqual(proven.actions[0].action.evidence, ['F-1']);
+  const small = await run(neonFile(20_000, { freezes: [tempFreeze(20_000)] }), { sheets: realNeon });
+  assert.deepEqual(small.actions[0].action.evidence, ['TX-1']);
+});
+
+test('a temporary freeze about to end is renewed under the next number', async () => {
+  const plan = await run(
+    neonFile(40_000, {
+      evidence: [statement],
+      freezes: [tempFreeze(40_000, '2027-01-01T15:09:00+06:00')],
+      actions: [action('freeze:NB-100:1', 'REQUEST_FREEZE', { account_id: 'NB-100', amount: 40_000, basis: 'NB-C14' }, 'done')],
+    }),
+    { sheets: realNeon },
+  );
+  assert.deepEqual(plan.actions.filter((a) => a.action.type === 'REQUEST_FREEZE').map((a) => a.key), ['freeze:NB-100:2']);
+});
+
+test('a cap on the total counts every account under the same document', async () => {
+  const sheets = { BK: sheet({ freeze: [entry('BK-1', { maxTotal: 30_000 })] }) };
+  const file = caseFile({
+    stolenTotal: 40_000,
+    holders: [holder(), holder({ accountId: 'BK-200', traceRefs: ['TX-2'] })],
+  });
+  assert.deepEqual(freezes(await run(file, { sheets })).map((a) => a.amount), [20_000, 10_000]);
+});
+
+// ---------- Judge: cache, second opinion, budget ----------
+
+test('the same facts are judged once', async () => {
+  const calls = [];
+  await run(caseFile(), { calls });
+  await run(caseFile({ costUsd: 0.001, now: '2027-01-01T15:05:00+06:00' }), { calls });
+  assert.deepEqual(calls.map((c) => c.tier), ['light']);
+});
+
+test('medium is asked when unsure or large, but not over budget', async () => {
+  const tiers = async (extra, options) => {
+    clearJudgements();
+    const calls = [];
+    const plan = await run(caseFile(extra), { calls, ...options });
+    return { tiers: calls.map((c) => c.tier), plan };
+  };
+  assert.deepEqual((await tiers({}, { confidence: 0.6 })).tiers, ['light', 'medium']);
+  assert.deepEqual((await tiers({ stolenTotal: 150_000 })).tiers, ['light', 'medium']);
+  const poor = await tiers({ costUsd: 0.03 }, { confidence: 0.6 });
+  assert.deepEqual(poor.tiers, ['light']);
+  assert.match(poor.plan.decision.unsureAbout.join(' '), /budget/);
+});
+
+test('a failed model call is UNSURE, never a crash', async () => {
+  const judge = async () => { throw new Error('down'); };
+  const plan = await decide(caseFile(), { sheets: { BK: sheet() }, judge });
+  assert.deepEqual(freezes(plan), []);
+  assert.equal(plan.decision.confidence, 0);
+});
+
+// ---------- One real call (RUN_LIVE=1) ----------
+
+test('live: the light judge reads a realistic case', { skip: !process.env.RUN_LIVE }, async () => {
+  const file = caseFile({
+    callers: [{
+      messageId: 'MSG-1', bankId: 'BK', customerId: 'C-1', name: 'Test Caller', accounts: ['BK-001'], ownsAccount: true,
+      text: 'x',
+      reading: reading('Caller says a person claiming to be from the bank asked for the code, then 20,000 left the account.'),
+    }],
+    holders: [holder({ risk: { accountAgeDays: 6, newPayers: 4, movedOutWithinMinutes: 12, dealtBefore: false, memos: [] } })],
+    evidence: [statement],
+  });
+  const { generateJson } = await import('../src/services/llm.js');
+  let usage;
+  const result = await runJudge(file, 'theft', {
+    call: async ({ tier, system, facts, schema }) => {
+      const reply = await generateJson({ tier, system, parts: [{ text: JSON.stringify(facts) }], schema, stage: 'judge' });
+      usage = reply.usage;
+      return reply;
+    },
+  });
+  console.log(JSON.stringify({
+    verdict: result.verdict, confidence: result.confidence, tier: result.tier, factorsFor: result.factorsFor,
+    factorsAgainst: result.factorsAgainst, unsureAbout: result.unsureAbout,
+    model: usage?.model, usd: usage?.usd, latencyMs: usage?.latencyMs, tokens: [usage?.tokensIn, usage?.tokensOut],
+  }));
+  assert.ok(usage);
+});
