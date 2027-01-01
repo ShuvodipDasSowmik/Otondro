@@ -32,7 +32,7 @@ Rejected: a separate `bank_admin` / `viewer` split. Nothing in the spec needs it
 ## Auth design (pattern from the Tanchoi reference, rewritten today in ESM)
 - Short access JWT (15 min) + refresh JWT (1 day; 30 days with "remember me") in **httpOnly** cookies, `sameSite=lax` (same origin), `secure` in production.
 - Middleware loads the user + bank from the DB on every request (cheap, indexed) → instant suspension.
-- Passwords: Node's built-in `crypto.scrypt` (no native dependency). Min 10 characters (design). Timing-safe compare against a dummy hash when the email doesn't exist.
+- Passwords: Node's built-in `crypto.scrypt` (no native dependency). Min 8 characters (the PDF sets no length; the design said 10). Timing-safe compare against a dummy hash when the email doesn't exist.
 - Lockout: 5 failed logins → locked 10 minutes (design copy).
 - Rate limits: auth routes strict, `/health` loose, `/events` high (the city retries every 5 s).
 

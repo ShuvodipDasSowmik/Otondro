@@ -10,8 +10,8 @@ try {
   if (!email || !password) {
     console.error('Set ADMIN_EMAIL and ADMIN_PASSWORD in the root .env, then run seed:admin again.');
     process.exitCode = 1;
-  } else if (password.length < 10) {
-    console.error('ADMIN_PASSWORD must be at least 10 characters.');
+  } else if (password.length < 8) {
+    console.error('ADMIN_PASSWORD must be at least 8 characters.');
     process.exitCode = 1;
   } else {
     await query(

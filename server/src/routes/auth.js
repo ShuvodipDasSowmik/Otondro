@@ -35,7 +35,7 @@ const signupSchema = z.object({
   fullName: z.string().trim().min(1).max(120),
   jobTitle: z.string().trim().max(120).nullish(),
   email,
-  password: z.string().min(10).max(200),
+  password: z.string().min(8).max(200),
 });
 
 const router = Router();

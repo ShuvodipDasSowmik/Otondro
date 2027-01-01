@@ -29,7 +29,7 @@ Error shape (all services): `{ "error": { "message": string, "code"?: string } }
 |---|---|---|---|---|
 | GET | `/api/banks` | public | none | `{ "banks": [{ "id", "name" }] }` (for the sign-up select) |
 | POST | `/api/auth/login` | public | `{ "email", "password", "remember"?: bool, "portal": "admin" \| "bank" }` | `200 { "user" }` + cookies. `portal` must match the role, else `401 INVALID_CREDENTIALS`. 5 failures → `423 ACCOUNT_LOCKED` for 10 min |
-| POST | `/api/auth/signup` | public | `{ "bankId", "fullName", "jobTitle"?, "email", "password" (min 10) }` | `201 { "user" }` (status `pending`) + cookies. Sets the bank's `portalStatus` to `pending` if it was `none` |
+| POST | `/api/auth/signup` | public | `{ "bankId", "fullName", "jobTitle"?, "email", "password" (min 8) }` | `201 { "user" }` (status `pending`) + cookies. Sets the bank's `portalStatus` to `pending` if it was `none` |
 | POST | `/api/auth/refresh` | refresh cookie | none | `200 { "user" }` + new cookies |
 | POST | `/api/auth/logout` | any | none | `200 { "ok": true }`, cookies cleared |
 | GET | `/api/auth/me` | signed in (any access) | none | `200 { "user" }` (BankPending polls this) |

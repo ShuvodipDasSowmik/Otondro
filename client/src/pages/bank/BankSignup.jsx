@@ -18,7 +18,7 @@ function validate(v) {
   if (!v.bankId) errors.bankId = 'Choose your bank.'
   if (!v.fullName.trim()) errors.fullName = 'Enter your full name.'
   if (!/^\S+@\S+\.\S+$/.test(v.email.trim())) errors.email = 'Enter a valid email address.'
-  if (v.password.length < 10) errors.password = `Use at least 10 characters. This one has ${v.password.length}.`
+  if (v.password.length < 8) errors.password = `Use at least 8 characters. This one has ${v.password.length}.`
   return errors
 }
 
@@ -71,7 +71,7 @@ function SignupForm({ banks }) {
           <TextField label="Role" autoComplete="organization-title" placeholder="Your job title (optional)" {...field('jobTitle')} />
         </div>
         <TextField label="Work email" type="email" autoComplete="email" hint="No verification email is sent." {...field('email')} />
-        <TextField label="Password" type="password" autoComplete="new-password" hint="At least 10 characters. Use one made only for this event." {...field('password')} />
+        <TextField label="Password" type="password" autoComplete="new-password" hint="At least 8 characters. Use one made only for this event." {...field('password')} />
       </div>
       <Button type="submit" size="lg" loading={busy} loadingText="Sending request…" className="mt-7 w-full">Send access request</Button>
     </form>
