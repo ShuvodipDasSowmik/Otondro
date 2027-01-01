@@ -118,6 +118,17 @@ A decision is **about a bank** when the case concerns it (`cases.banks`) and: th
 
 **What a correction does** (`pipeline/corrections.js`, code only, no LLM): before a later decision of the same bank, same kind of case and same decision family, its pattern (document, scam type, involvement, signs, amount band, evidence kinds) is compared; at 60% or more it applies. `CAUTION` (`SHOULD_NOT_FREEZE`, `WRONG_ACCOUNT`, `WRONG_RELEASE`): the verdict is at most unsure. `URGENCY` (`MISSED_FREEZE`, `TOO_SLOW`, `WRONG_REFUSAL`): the case is flagged `urgent`, the account watched, missing proof asked at once, and an unsure case gets the temporary (reversible) step. `NOTE` (the rest): shown only. Contradicting matches change nothing and mark the decision unsure. Every action still passes `checkPlan` and the bank's rules. A correction whose document is no longer current is ignored.
 
+#### Shadow model (O3, phase 3)
+L2-regularised logistic regression (λ = 1, balanced class weights, intercept corrected back to the real share) that predicts P(an officer marks a decision WRONG). It only watches: nothing it returns reaches a decision. Labels are reviews only (WRONG = 1, CORRECT = 0), never unreviewed or stale ones. Train with `npm run train-shadow` (server/); fewer than 20 labels or 5 wrong ones store no model. Decisions are logged only with `SHADOW_MODEL=on` and a stored model. Tables: migration 005.
+
+| Method | Path | Auth | Request | Response |
+|---|---|---|---|---|
+| GET | `/api/admin/shadow-model` | admin | none | `ShadowReport` (read only) |
+
+`ShadowReport`: `{ "status": "insufficient_data|trained|migration_pending", "enabled": bool, "trainable": bool, "minimum": { "total": 20, "wrong": 5 }, "labels": { "total": int, "wrong": int }, "trainedAt": string|null, "modelId": string|null, "stats": ShadowStats|null, "topWeights": [{ "feature": string, "weight": number, "plain": string }] (at most 10, largest first; positive = more likely wrong), "recentPredictions": [{ "id": int, "createdAt", "caseId": string|null, "stepId": int|null, "family": "freeze|release|close", "probability": number 0..1, "decision": string }] (at most 20, newest first) }`
+`ShadowStats`: `{ "n", "wrong", "correct", "lambda", "families": { "<family>": { "total", "wrong" } }, "evaluation": { "method": "leave-one-out|10-fold", "accuracy", "logLoss" }, "baseline": { "name": "always correct", "accuracy", "logLoss" } }` (`baseline.logLoss` uses the training share of wrong labels as its constant probability).
+`trainable` with status `insufficient_data` means enough labels exist but training has not been run. `caseId` and `stepId` of a prediction are null for now: the decision step does not exist yet when the model watches.
+
 ### Internal service interfaces (server only, used by the event engine)
 - `readPdf(buffer, { runPk?, caseId?, purpose })` → `{ text, fields: { transferRefs, accounts, amounts, dates }, via: "pdf_text_layer" | "tesseract" | "llm", confidence, pages, language, costUsd, cached }` (order: cache → text layer → Tesseract → Gemini; see README) (`server/src/services/pdfText.js`)
 - `findRules({ bankId, action?, topic?, runPk? })` → `[RuleCard & { effective, docType, appliesToAll }]` in precedence order (`server/src/services/bankRules.js`)

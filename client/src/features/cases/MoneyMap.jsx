@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { cx } from '../../components/cx.js'
+import DataTable from '../../components/DataTable.jsx'
 import EmptyState from '../../components/EmptyState.jsx'
 import Icon from '../../components/Icon.jsx'
 import { formatTaka, issuerName } from '../documents/format.js'
@@ -8,9 +9,10 @@ import { isEnded, isHeld } from './freezes.jsx'
 import { layoutTrail } from './moneyLayout.js'
 
 const W = 192
-const H = 176
+const H = 184
 const GAP_X = 144 // wider than a transfer label, so the thread shows on both sides of it
 const GAP_Y = 32
+const GAP_DOWN = 104 // room for a label between two rows when the trail runs downwards
 const PAD = 20
 const tags = { BCB: 'bg-bank-bcb', DOEL: 'bg-bank-doel', NEON: 'bg-bank-neon', OHB: 'bg-bank-ohb', SKY: 'bg-bank-sky' }
 
@@ -87,48 +89,74 @@ function Pin({ x, y }) {
   )
 }
 
-// Shrinks a wide board to its container, but never so far that the cards get hard to read.
+// Shrinks a board to its container, but never so far that the cards get hard to read.
 const MIN_SCALE = 0.8
 
-function useFit(width) {
+function useWidth() {
   const ref = useRef(null)
-  const [box, setBox] = useState(0)
+  const [width, setWidth] = useState(0)
   useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setBox(entry.contentRect.width))
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
     observer.observe(ref.current)
     return () => observer.disconnect()
   }, [])
-  return [ref, box ? Math.min(1, Math.max(MIN_SCALE, box / width)) : 1, box > 0 && box / width < MIN_SCALE]
+  return [ref, width]
 }
 
-function Board({ layout, freezes, bankId }) {
-  const rows = Math.max(...layout.columns.map((c) => c.length))
-  const width = PAD * 2 + layout.columns.length * W + (layout.columns.length - 1) * GAP_X
-  // Money that came back to an earlier account runs in its own lane under the cards.
-  const lane = layout.links.some((l) => l.back) ? 56 : 0
-  const height = PAD * 2 + rows * H + (rows - 1) * GAP_Y + lane
-  const [ref, scale, scrolls] = useFit(width)
-  const at = new Map(layout.nodes.map((n) => [n.id, {
-    x: PAD + n.depth * (W + GAP_X),
+/** Columns run left to right; `down` turns them into rows, so a long trail grows the page instead of the board. */
+function place(layout, down) {
+  const across = Math.max(...layout.columns.map((c) => c.length))
+  const deep = layout.columns.length
+  // Money that came back to an earlier account runs in its own lane beside the cards.
+  const lane = layout.links.some((l) => l.back) ? (down ? 136 : 56) : 0
+  const width = down ? PAD * 2 + across * W + (across - 1) * GAP_Y + lane : PAD * 2 + deep * W + (deep - 1) * GAP_X
+  const height = down ? PAD * 2 + deep * H + (deep - 1) * GAP_DOWN : PAD * 2 + across * H + (across - 1) * GAP_Y + lane
+  const at = new Map(layout.nodes.map((n) => {
     // Shorter columns sit in the middle, so a straight trail reads as one line.
-    y: PAD + ((rows - layout.columns[n.depth].length) * (H + GAP_Y)) / 2 + n.row * (H + GAP_Y),
-  }]))
-  const port = (node, list, link) => at.get(node.id).y + (H * (list.indexOf(link) + 1)) / (list.length + 1)
+    const spare = (across - layout.columns[n.depth].length) / 2 + n.row
+    return [n.id, down
+      ? { x: PAD + spare * (W + GAP_Y), y: PAD + n.depth * (H + GAP_DOWN) }
+      : { x: PAD + n.depth * (W + GAP_X), y: PAD + spare * (H + GAP_Y) }]
+  }))
+  return { at, width, height }
+}
+
+function route(layout, { at, width, height }, down) {
   const forward = (list) => list.filter((l) => !l.back)
-  const threads = layout.links.map((link) => {
+  const share = (size, list, link) => (size * (list.indexOf(link) + 1)) / (list.length + 1)
+  return layout.links.map((link) => {
+    const from = at.get(link.from.id)
+    const to = at.get(link.to.id)
     if (link.back) {
+      if (down) {
+        // From the side of one card to the side of the other, out into the lane.
+        const x1 = from.x + W
+        const x2 = to.x + W
+        const y1 = from.y + H / 2
+        const y2 = to.y + H / 2 + 12
+        const dip = width - 8
+        return { link, x1, y1, x2, y2, labelX: width - 64, labelY: (y1 + y2) / 2, d: `M ${x1} ${y1} C ${dip} ${y1}, ${dip} ${y2}, ${x2} ${y2}` }
+      }
       // From the foot of one card to the foot of the other, dipping into the lane.
-      const x1 = at.get(link.from.id).x + W / 2
-      const x2 = at.get(link.to.id).x + W / 2 + 12
-      const y1 = at.get(link.from.id).y + H
-      const y2 = at.get(link.to.id).y + H
+      const x1 = from.x + W / 2
+      const x2 = to.x + W / 2 + 12
+      const y1 = from.y + H
+      const y2 = to.y + H
       const dip = height + 8
       return { link, x1, y1, x2, y2, labelX: (x1 + x2) / 2, labelY: (y1 + y2) / 8 + dip * 0.75, d: `M ${x1} ${y1} C ${x1} ${dip}, ${x2} ${dip}, ${x2} ${y2}` }
     }
-    const x1 = at.get(link.from.id).x + W
-    const x2 = at.get(link.to.id).x
-    const y1 = port(link.from, forward(link.from.out), link)
-    const y2 = port(link.to, forward(link.to.in), link)
+    if (down) {
+      const x1 = from.x + share(W, forward(link.from.out), link)
+      const y1 = from.y + H
+      const x2 = to.x + share(W, forward(link.to.in), link)
+      const y2 = to.y
+      const labelY = y2 - GAP_DOWN / 2
+      return { link, x1, y1, x2, y2, labelX: x2, labelY, d: `M ${x1} ${y1} C ${x1} ${y1 + 48}, ${x2} ${y2 - 48}, ${x2} ${y2}` }
+    }
+    const x1 = from.x + W
+    const x2 = to.x
+    const y1 = from.y + share(H, forward(link.from.out), link)
+    const y2 = to.y + share(H, forward(link.to.in), link)
     const sag = 20
     const bend = Math.max(Math.abs(x2 - x1) * 0.4, 48)
     // The label sits in the last gap before the account the money reached.
@@ -137,17 +165,27 @@ function Board({ layout, freezes, bankId }) {
     // The label hangs just above its thread, never on it.
     return { link, above: true, x1, y1, x2, y2, labelX, labelY: (adjacent ? (y1 + y2) / 2 + sag * 0.75 : y2 + 12) - 7, d: `M ${x1} ${y1} C ${x1 + bend} ${y1 + sag}, ${x2 - bend} ${y2 + sag}, ${x2} ${y2}` }
   })
+}
+
+function Board({ layout, freezes, bankId }) {
+  const [ref, box] = useWidth()
+  // Across if it fits, else downwards, else the plain list. The board itself never scrolls.
+  const sideways = place(layout, false)
+  const down = box > 0 && box / sideways.width < MIN_SCALE
+  const plan = down ? place(layout, true) : sideways
+  const { at, width, height } = plan
+  const scale = box ? Math.min(1, box / width) : 1
+  const threads = route(layout, plan, down)
 
   return (
-    <>
+    <div ref={ref}>
+      {box > 0 && (scale < MIN_SCALE ? <Stack layout={layout} freezes={freezes} bankId={bankId} /> : (
     <div
-      ref={ref}
-      tabIndex={0}
       role="region"
       aria-label="Money trail board"
-      className="overflow-x-auto rounded-card border border-rule-strong bg-board bg-[radial-gradient(var(--color-board-grain)_1px,transparent_1.5px)] bg-size-[14px_14px]"
+      className="overflow-hidden rounded-card border border-rule-strong bg-board bg-[radial-gradient(var(--color-board-grain)_1px,transparent_1.5px)] bg-size-[14px_14px]"
     >
-      {/* transform, not zoom: zoom breaks the dash that draws the threads. The outer box keeps the scroll size right. */}
+      {/* transform, not zoom: zoom breaks the dash that draws the threads. The outer box holds the scaled size. */}
       <div className="mx-auto overflow-hidden" style={{ width: width * scale, height: height * scale }}>
       <div className="relative origin-top-left" style={{ width, height, transform: `scale(${scale})` }}>
         <svg aria-hidden="true" className="absolute inset-0" width={width} height={height} fill="none">
@@ -179,15 +217,15 @@ function Board({ layout, freezes, bankId }) {
       </div>
       </div>
     </div>
-    {scrolls && <p className="mt-2 text-xs text-ink-muted">Scroll the board sideways to follow the money further.</p>}
-    </>
+      ))}
+    </div>
   )
 }
 
 /** The same board read top to bottom, for a phone. */
 function Stack({ layout, freezes, bankId }) {
   return (
-    <ul aria-label="Accounts, in the order the money reached them" className="space-y-3 rounded-card border border-rule-strong bg-board p-3">
+    <ul aria-label="Accounts, in the order the money reached them" className="grid grid-cols-[repeat(auto-fill,minmax(min(15rem,100%),1fr))] items-end gap-3 rounded-card border border-rule-strong bg-board p-3">
       {layout.nodes.map((n) => (
         <li key={n.id}>
           {n.in.flatMap((l) => l.hops.map((h) => (
@@ -203,30 +241,19 @@ function Stack({ layout, freezes, bankId }) {
   )
 }
 
+const transferColumns = [
+  { key: 'at', header: 'City time', render: (h) => <span className="font-mono">{cityTime(h.at) ?? '—'}</span> },
+  { key: 'ref', header: 'Transfer', render: (h) => <span className="font-mono">{h.ref}</span> },
+  { key: 'from', header: 'From', render: (h) => <span className="font-mono">{h.from}</span> },
+  { key: 'to', header: 'To', render: (h) => <span className="font-mono">{h.to === 'CASH' ? 'Cash' : h.to}</span> },
+  { key: 'amount', header: 'Amount', render: (h) => <span className="font-mono">{formatTaka(h.amount)}</span> },
+]
+
 function TransferTable({ hops }) {
   return (
     <details className="mt-3 text-sm">
       <summary className="w-fit cursor-pointer rounded-control text-ink-muted hover:text-ink">All {hops.length} transfers as a table</summary>
-      <div className="mt-2 overflow-x-auto rounded-card border border-rule bg-surface">
-        <table className="w-full min-w-[480px] tabular-nums">
-          <thead>
-            <tr className="bg-sunk text-start text-ink-muted">
-              {['City time', 'Transfer', 'From', 'To', 'Amount'].map((h) => <th key={h} scope="col" className="px-3 py-2 text-start font-medium">{h}</th>)}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-rule font-mono">
-            {hops.map((h) => (
-              <tr key={h.ref}>
-                <td className="px-3 py-2">{cityTime(h.at) ?? '—'}</td>
-                <td className="px-3 py-2">{h.ref}</td>
-                <td className="px-3 py-2">{h.from}</td>
-                <td className="px-3 py-2">{h.to === 'CASH' ? 'Cash' : h.to}</td>
-                <td className="px-3 py-2">{formatTaka(h.amount)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable className="mt-2" label="All transfers" columns={transferColumns} rows={hops} rowKey={(h) => h.ref} />
     </details>
   )
 }

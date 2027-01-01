@@ -21,6 +21,7 @@ import BankSignup from './pages/bank/BankSignup.jsx'
 import BankSuspended from './pages/bank/BankSuspended.jsx'
 import CaseDetail from './pages/bank/CaseDetail.jsx'
 import MlPreview from './pages/demo/MlPreview.jsx'
+import MlReviews from './pages/demo/MlReviews.jsx'
 import * as bankLater from './pages/bank/later.jsx'
 
 function Home() {
@@ -47,6 +48,7 @@ export default function App() {
         <Route path="reviews" element={<AdminReviews />} />
         {/* Illustration with sample data only, not part of the real workflow. */}
         <Route path="ml-preview" element={<MlPreview />} />
+        <Route path="ml-preview/reviews" element={<MlReviews />} />
         <Route path="settings" element={<AdminSettings />} />
       </Route>
 
