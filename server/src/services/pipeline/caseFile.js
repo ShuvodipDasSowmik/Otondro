@@ -35,8 +35,9 @@ export async function loadCase(caseId) {
           WHERE f.case_id = c.id AND f.status = ANY($2) AND f.created_at > (c.investigation->>'savedAt')::timestamptz
           GROUP BY 1) s) AS frozen_since,
        (SELECT COALESCE(json_agg(json_build_object(
-            'caseId', CASE WHEN l.case_a = c.id THEN l.case_b ELSE l.case_a END, 'accountId', l.account_id)), '[]')
-          FROM case_links l WHERE c.id IN (l.case_a, l.case_b)) AS links
+            'caseId', o.id, 'accountId', l.account_id, 'kind', o.kind, 'outcome', o.outcome) ORDER BY o.created_at), '[]')
+          FROM case_links l JOIN cases o ON o.id = CASE WHEN l.case_a = c.id THEN l.case_b ELSE l.case_a END
+          WHERE c.id IN (l.case_a, l.case_b)) AS links
      FROM cases c JOIN runs r ON r.id = c.run_pk WHERE c.id = $1`,
     [caseId, HOLDING],
   );
