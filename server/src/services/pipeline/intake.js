@@ -5,6 +5,7 @@ import { investigate, newRecords } from '../investigation.js';
 import { extractFields } from '../pdfText.js';
 import { answerMessage } from './answer.js';
 import { askFirstQuestion, startReadingFiles, useAnswer } from './callerAnswers.js';
+import { guessIntent } from './guessIntent.js';
 import { linkMessage } from './linkCase.js';
 import { linkSharedAccounts } from './linkedCases.js';
 import { readMessage } from './readMessage.js';
@@ -58,10 +59,11 @@ async function gatherFacts(event, run, reading, records, now) {
 export async function intakeMessage(event, ctx) {
   const run = { runPk: ctx.runPk, runId: ctx.runId };
   const records = newRecords();
-  const [{ reading, callIds, guessed }, ahead] = await Promise.all([readMessage(event, ctx), lookAhead(event, run, records)]);
+  const [{ reading: read, callIds, guessed }, ahead] = await Promise.all([readMessage(event, ctx), lookAhead(event, run, records)]);
   // The tracing service being down is handled later. Anything else means that the facts are missing: try the event again.
   if (ahead instanceof Error && ahead.code !== 'ML_UNAVAILABLE') throw ahead;
 
+  const reading = guessed ? guessIntent(read, event.customer.accounts, records) : read;
   const now = cityNow(ctx.runPk) ?? event.at;
   const facts = await gatherFacts(event, run, reading, records, now);
   if (!facts) {

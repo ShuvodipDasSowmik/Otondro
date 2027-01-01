@@ -75,13 +75,28 @@ def _take_share(lots: deque[Lot], amount: float) -> list[Lot]:
     return [(amount - stolen_part, False), (stolen_part, True)]
 
 
+def _keep_frozen(source: deque[Lot], moved: list[Lot], may_leave: float) -> list[Lot]:
+    """Frozen stolen money can't leave, so anything above `may_leave` was the account's own money after all."""
+    stolen, total = _stolen(moved), _total(moved)
+    too_much = stolen - may_leave
+    if too_much <= DUST:
+        return moved
+    own, still_stolen = _total(source) - _stolen(source), _stolen(source) + too_much
+    source.clear()
+    source.extend([(max(0, own - too_much), False), (still_stolen, True)])
+    return [(stolen - too_much, True), (total - stolen + too_much, False)]
+
+
 def trace(
     ordered: list[Transfer],
     opening: Callable[[str], float],
     reported: set[str],
     rule: Rule,
     is_everyday_payment: Callable[[Transfer], bool],
+    may_leave: dict[str, float] | None = None,
 ) -> Trace:
+    """`may_leave`: for accounts where stolen money is frozen, how much stolen money can have left at most."""
+    may_leave = dict(may_leave or {})
     accounts: dict[str, deque[Lot]] = {}
     carried: dict[str, float] = defaultdict(float)
 
@@ -104,6 +119,9 @@ def trace(
                 source.clear()
                 source.extend(in_order)
             moved = _take(source, t.amount)
+        if t.source in may_leave and t.ref not in reported:
+            moved = _keep_frozen(source, moved, may_leave[t.source])
+            may_leave[t.source] -= _stolen(moved)
         moved = [lot for lot in moved if lot[0] > DUST]
         target.extend(moved)
         carried[t.ref] = _stolen(moved)
