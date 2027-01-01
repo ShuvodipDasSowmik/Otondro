@@ -12,6 +12,7 @@ const SIMILAR = 0.1;
 const TITLES = new Set(['mr', 'mrs', 'ms', 'md', 'mst', 'dr']);
 const skeletons = (name) => (name ?? '').toLowerCase().split(/[^\p{L}]+/u)
   .filter((word) => word.length > 1 && !TITLES.has(word))
+  .map((word) => word.replace(/([bcdfgjkpstz])h/g, '$1')) // Akhtar, Akter
   .map((word) => (word[0] + word.slice(1).replace(/[aeiouy]/g, '')).replace(/(.)\1+/g, '$1'));
 export function sameName(a, b) {
   const [few, many] = [skeletons(a), skeletons(b)].sort((x, y) => x.length - y.length);
@@ -63,7 +64,9 @@ export const linkMessage = (event, { runPk, caseId }, { kind, title, investigati
       await joinFacts(found, investigation);
       return { caseId: found.id, joined: true, duplicateOf: null };
     }
-    const duplicateOf = found?.id ?? null; // the city takes no new messages in a closed case
+    // The city takes no new messages in a closed case. If that one never found the payment, this report is the first useful one.
+    const settled = found && (found.kind === 'RELEASE_REQUEST' || found.investigation.reported.length > 0);
+    const duplicateOf = settled ? found.id : null;
     const opened = await openCase({ runPk, messageIds: [event.id], title, kind, banks: [event.bank] });
     await saveInvestigation(opened.id, { ...investigation, duplicateOf });
     return { caseId: opened.id, joined: false, duplicateOf };

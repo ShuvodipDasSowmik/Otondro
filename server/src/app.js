@@ -9,6 +9,7 @@ import { healthLimit } from './middleware/rateLimit.js';
 import adminRoutes from './routes/admin.js';
 import authRoutes from './routes/auth.js';
 import bankDocumentRoutes from './routes/bankDocuments.js';
+import bankPortalRoutes from './routes/bankPortal.js';
 import bankRoutes from './routes/banks.js';
 import eventRoutes from './routes/events.js';
 
@@ -37,6 +38,7 @@ app.use('/api', express.json({ limit: '1mb' }), cookieParser());
 app.use('/api/auth', authRoutes);
 app.use('/api/banks', bankRoutes);
 app.use('/api/bank/documents', bankDocumentRoutes);
+app.use('/api/bank', bankPortalRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api', notFound);
 

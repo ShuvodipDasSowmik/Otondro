@@ -2,13 +2,13 @@ import { app } from './app.js';
 import { config } from './config.js';
 import { pool, query } from './db.js';
 import { startWorker, stopWorker } from './services/eventWorker.js';
-import { registerPipeline } from './services/pipeline/index.js';
+
+// The case pipeline registers its AI handlers before the worker starts.
+if (config.PIPELINE === 'on') (await import('./services/pipeline/index.js')).registerPipeline();
 
 if (!config.CITY_KEY) {
   console.warn('WARNING: CITY_KEY is empty. POST /events rejects every request with 401.');
 }
-
-if (config.PIPELINE === 'on') registerPipeline();
 
 const server = app.listen(config.PORT, '0.0.0.0', (err) => {
   if (err) {

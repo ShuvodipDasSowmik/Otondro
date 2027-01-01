@@ -5,10 +5,9 @@ import { setClock } from '../src/services/cityClock.js';
 import { startAction } from '../src/services/cityActions.js';
 import { storeEvent } from '../src/services/events.js';
 import { onEvent, startWorker, stopWorker, wake } from '../src/services/eventWorker.js';
-import { onCallerUpdate } from '../src/services/pipeline/callerAnswers.js';
 import { buildCaseFile } from '../src/services/pipeline/caseFile.js';
 import { checkDeadlines } from '../src/services/pipeline/deadlines.js';
-import { intakeMessage, onInvestigationResult } from '../src/services/pipeline/intake.js';
+import { intakeMessage, onCallerUpdate, onInvestigationResult } from '../src/services/pipeline/intake.js';
 import { forgetRecords } from '../src/services/pipeline/traceMoney.js';
 import { startFakeCity } from './support/fakeCity.js';
 import { addAccount, aiCalls, at, casesOf, ml, pay, readings, startTown, stopTown } from './support/town.js';
@@ -73,6 +72,7 @@ test('a theft becomes one case with the trail, one question and one watch', asyn
   assert.deepEqual(file.holders.map((h) => [h.accountId, h.stolenArrived, h.stillHere]), [['NB-3', 40000, 0], ['OH-4', 25000, 25000]]);
   assert.deepEqual(file.holders[0].risk, {
     accountAgeDays: 13, simChangedHoursAgo: null, newPayers: 1, movedOutWithinMinutes: 3, dealtBefore: false, memos: [],
+    shop: 'no', involvement: 'likely', signsFor: ['Never paid before.'], signsAgainst: [],
   });
   assert.equal(file.callers[0].ownsAccount, true);
   assert.deepEqual(file.evidence.filter((e) => e.kind === 'TRACE').map((e) => e.id), ['TX-1000', 'TX-1001']);

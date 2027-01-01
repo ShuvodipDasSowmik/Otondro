@@ -1,20 +1,42 @@
-// One after the other, inside this process (only one backend runs at a time). Never ask for the same lock twice
-// in one call: it would wait for itself.
-const last = new Map(); // key -> promise of the newest holder
+// Shared: in-memory locks, one promise chain per key. Enough because only one backend runs at a time.
+// Not re-entrant: waiting for a lock you already hold never finishes.
 
-function withLock(key, fn) {
-  const result = (last.get(key) ?? Promise.resolve()).then(fn);
-  const done = result.then(() => {}, () => {});
-  last.set(key, done);
-  done.then(() => {
-    if (last.get(key) === done) last.delete(key);
-  });
-  return result;
+function keyedLock() {
+  const tails = new Map(); // key -> promise that settles when the last queued call is over
+  return (key, fn) => {
+    const result = (tails.get(key) ?? Promise.resolve()).then(() => fn());
+    const tail = result.then(() => {}, () => {}).then(() => {
+      if (tails.get(key) === tail) tails.delete(key); // idle
+    });
+    tails.set(key, tail);
+    return result;
+  };
 }
 
-// Deciding: the deadline check and rule changes run outside the worker's case lanes.
-export const withCaseLock = (caseId, fn) => withLock(`case:${caseId}`, fn);
-// Finding or opening a case: two callers can report one theft at the same moment.
-export const withRunLock = (runPk, fn) => withLock(`run:${runPk}`, fn);
-// Following the money: an event and a file that was just read can both start it.
-export const withTraceLock = (caseId, fn) => withLock(`trace:${caseId}`, fn);
+/** One step of a case at a time. */
+export const withCaseLock = keyedLock();
+
+/** Around "find or open a case" of a run. */
+export const withRunLock = keyedLock();
+
+/** Following the money of a case: events, files and deadlines can all ask for it. */
+export const withTraceLock = keyedLock();
+
+const queued = new Map(); // caseId -> promise of the advance that has not started yet
+
+/**
+ * withCaseLock that collapses bursts of events. If a call for this case is queued but not yet started, `fn` is not
+ * queued again: the caller gets that call's promise (its result or error). The queued call reads the facts when it
+ * starts, so it sees everything saved before. Once it has started, the next call is queued anew.
+ * Use only for work that rebuilds its input from the DB: the `fn` of a collapsed call never runs.
+ */
+export function coalesce(caseId, fn) {
+  const waiting = queued.get(caseId);
+  if (waiting) return waiting;
+  const result = withCaseLock(caseId, () => {
+    queued.delete(caseId);
+    return fn();
+  });
+  queued.set(caseId, result);
+  return result;
+}

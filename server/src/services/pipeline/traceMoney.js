@@ -91,6 +91,10 @@ function riskFacts({ account, transfers }, result, edges, now) {
     movedOutWithinMinutes: arrived.length && left.length ? Math.round((first(left) - first(arrived)) / 60_000) : null,
     dealtBefore: result.factorsAgainst.some((f) => f.code === 'KNOWN_SENDER'),
     memos: unique(transfers.filter((t) => arrived.some((e) => e.ref === t.ref)).map((t) => t.memo)),
+    shop: result.shop,
+    involvement: result.involvement,
+    signsFor: textsOf(result.factorsFor),
+    signsAgainst: textsOf(result.factorsAgainst),
   };
 }
 
@@ -110,13 +114,15 @@ function releaseTarget({ freeze, payment }, answer) {
       paidAt: payment?.at ?? null,
       basis: freeze.basis,
     },
+    kind: freeze.kind ?? null,
+    status: freeze.status,
   };
 }
 
 // The part of the answer that is saved with the case: no balances, owners or phone numbers.
 export function toTrace({ answer, frozen, reported = [] }, records, now) {
   if (!answer) return null;
-  const { nodes, edges } = answer.moneyMap ?? { nodes: [], edges: [] };
+  const edges = answer.moneyMap?.edges ?? [];
   return {
     methodVersion: answer.methodVersion,
     complete: answer.complete,
@@ -127,12 +133,11 @@ export function toTrace({ answer, frozen, reported = [] }, records, now) {
     accounts: answer.accounts.map((a) => ({
       ...a,
       connected: records.accounts.get(a.accountId)?.account.view === 'FULL',
-      factorsFor: textsOf(a.factorsFor),
-      factorsAgainst: textsOf(a.factorsAgainst),
       risk: riskFacts(records.accounts.get(a.accountId), a, edges, now),
     })),
     releaseTarget: frozen ? releaseTarget(frozen, answer) : null,
-    moneyMap: { nodes, edges },
+    // What the bank portal draws: every step of the stolen money.
+    hops: edges.map(({ ref, from, to, stolenAmount, at }) => ({ ref, from, to, amount: stolenAmount, at })),
   };
 }
 
@@ -144,7 +149,7 @@ export const saveInvestigation = (caseId, patch, savedAt = null) =>
     `UPDATE cases SET updated_at = now(), investigation = COALESCE(investigation, '{}') || $2::jsonb
        || CASE WHEN $2::jsonb ? 'trace' THEN jsonb_build_object('savedAt', COALESCE($3::timestamptz, now())) ELSE '{}' END
      WHERE id = $1`,
-    [caseId, JSON.stringify(maskPhones(patch)), savedAt],
+    [caseId, JSON.stringify(maskPhones({ ...patch, ...(patch.trace && { trail: { hops: patch.trace.hops } }) })), savedAt],
   );
 
 function describe({ stolen, cashedOut, accounts, releaseTarget: target }) {
@@ -191,6 +196,17 @@ export async function watchHolders(caseId, trace, now) {
     const action = { type: 'WATCH_ACCOUNT', account_id: accountId, minutes: WATCH_MINUTES };
     await startAction(caseId, action, `watch:${accountId}:${(earlier?.times ?? 0) + 1}`);
   }));
+}
+
+// Another case froze money in one of our accounts after our last look, so less may be left for us.
+export async function traceIfStale(caseId) {
+  const { rows } = await query(
+    `SELECT 1 FROM cases c JOIN freezes f ON f.run_pk = c.run_pk AND f.case_id <> c.id
+     WHERE c.id = $1 AND f.created_at > (c.investigation->>'savedAt')::timestamptz
+       AND c.investigation->'trace'->'accounts' @> jsonb_build_array(jsonb_build_object('accountId', f.account_id)) LIMIT 1`,
+    [caseId],
+  );
+  if (rows[0]) await traceCase(caseId);
 }
 
 // Traces a case again. refresh: accounts where something changed. claims: { refs, amounts } the caller told us since.

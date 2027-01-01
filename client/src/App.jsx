@@ -6,11 +6,15 @@ import { RequireAdmin, RequireBank, SessionGate } from './features/auth/guards.j
 import AdminBanks from './pages/admin/AdminBanks.jsx'
 import AdminLogin from './pages/admin/AdminLogin.jsx'
 import * as adminLater from './pages/admin/later.jsx'
+import BankCases from './pages/bank/BankCases.jsx'
 import BankDocuments from './pages/bank/BankDocuments.jsx'
+import BankFreezes from './pages/bank/BankFreezes.jsx'
 import BankLogin from './pages/bank/BankLogin.jsx'
+import BankNotices from './pages/bank/BankNotices.jsx'
 import BankPending from './pages/bank/BankPending.jsx'
 import BankSignup from './pages/bank/BankSignup.jsx'
 import BankSuspended from './pages/bank/BankSuspended.jsx'
+import CaseDetail from './pages/bank/CaseDetail.jsx'
 import * as bankLater from './pages/bank/later.jsx'
 
 function Home() {
@@ -39,10 +43,10 @@ export default function App() {
 
       <Route path="/bank" element={<RequireBank><BankLayout /></RequireBank>}>
         <Route index element={<Navigate to="cases" replace />} />
-        <Route path="cases" element={<bankLater.Cases />} />
-        <Route path="cases/:caseId" element={<bankLater.CaseDetail />} />
-        <Route path="freezes" element={<bankLater.Freezes />} />
-        <Route path="notices" element={<bankLater.Notices />} />
+        <Route path="cases" element={<BankCases />} />
+        <Route path="cases/:caseId" element={<CaseDetail />} />
+        <Route path="freezes" element={<BankFreezes />} />
+        <Route path="notices" element={<BankNotices />} />
         <Route path="documents" element={<BankDocuments />} />
         <Route path="corrections" element={<bankLater.Corrections />} />
         <Route path="settings" element={<bankLater.Settings />} />

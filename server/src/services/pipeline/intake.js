@@ -1,16 +1,15 @@
 // From an event to up-to-date facts. What to do with them is decided afterwards (orchestrator.js).
-import { query } from '../../db.js';
 import { addStep, attachLlmCalls, updateCase } from '../caseRecords.js';
-import { bankOfAccount } from '../cityActions.js';
-import { addMinutes, cityNow } from '../cityClock.js';
+import { cityNow } from '../cityClock.js';
 import { investigate, newRecords } from '../investigation.js';
 import { extractFields } from '../pdfText.js';
 import { answerMessage } from './answer.js';
 import { askFirstQuestion, startReadingFiles, useAnswer } from './callerAnswers.js';
 import { linkMessage, linkSharedAccounts } from './linkCase.js';
 import { readMessage } from './readMessage.js';
-import { getRuleSheet } from './ruleSheet.js';
 import { findFrozen, findTheft, rememberRecords, reportTrace, toTrace, traceCase, watchHolders } from './traceMoney.js';
+
+export { onCallerUpdate } from './callerAnswers.js';
 
 const taka = (amount) => `${amount.toLocaleString('en-US')} taka`;
 
@@ -89,21 +88,10 @@ export async function intakeMessage(event, ctx) {
   return caseId;
 }
 
-// A temporary freeze ends by itself. The bank's rule says after how long.
-async function saveFreezeEnd({ run_pk: runPk, request, result }, at) {
-  const sheet = await getRuleSheet(await bankOfAccount(request.account_id), runPk);
-  const minutes = sheet?.freeze.find((rule) => rule.documentId === request.basis && rule.temporaryMinutes)?.temporaryMinutes;
-  if (!minutes) return;
-  await query(
-    'UPDATE freezes SET expires_city_at = $3, updated_at = now() WHERE run_pk = $1 AND city_freeze_id = $2',
-    [runPk, result.freeze_id, addMinutes(at, minutes)],
-  );
-}
-
-// TRANSFER_SEEN, and the results of our own actions.
+// TRANSFER_SEEN, FREEZE_LAPSED and the results of our own actions.
 export async function onInvestigationResult(event, { caseId, action }) {
   if (!caseId) return;
-  if (event.kind === 'TRANSFER_SEEN') {
+  if (event.kind !== 'ACTION_RESULT') { // TRANSFER_SEEN or FREEZE_LAPSED
     await traceCase(caseId, { refresh: [event.account_id] });
     await linkSharedAccounts(caseId);
     return;
@@ -111,8 +99,8 @@ export async function onInvestigationResult(event, { caseId, action }) {
   const { type, request, result, reason } = action;
   if (type === 'ASK_CALLER' && result?.status === 'AVAILABLE') {
     await useAnswer(caseId, { ...result, info: request.info });
-  } else if (type === 'REQUEST_FREEZE' && (result?.status === 'ACCEPTED' || reason === 'INSUFFICIENT_BALANCE')) {
-    if (result.kind === 'TEMPORARY') await saveFreezeEnd(action, event.at);
-    await traceCase(caseId, { refresh: [request.account_id] });
+  } else if (type === 'REQUEST_FREEZE') { // what may still be frozen has changed, and maybe the balance too
+    const isNews = result?.status === 'ACCEPTED' || reason === 'INSUFFICIENT_BALANCE';
+    await traceCase(caseId, { refresh: isNews ? [request.account_id] : [] });
   }
 }

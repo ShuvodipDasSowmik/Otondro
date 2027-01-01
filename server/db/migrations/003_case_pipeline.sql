@@ -1,23 +1,22 @@
--- 003_case_pipeline: a place for readings, replies, the money trail and the last verdict. Additive only.
+-- 003_case_pipeline: columns and one table for the case pipeline (docs/plans/M-case-pipeline.md). Additive only.
 
 ALTER TABLE case_messages
-  ADD COLUMN reading jsonb,                         -- what the reader made of the message (types.js: Reading)
-  ADD COLUMN reply   text;                          -- what we answered, when the message needed no case
+  ADD COLUMN reading jsonb,                          -- Reading (pipeline/types.js), written by Part A
+  ADD COLUMN reply   text;                           -- the reply we sent, written by Part B
 
 ALTER TABLE cases
-  ADD COLUMN investigation jsonb,                   -- stolen payments, money trail, files read (written by intake and tracing)
-  ADD COLUMN judgement     jsonb;                   -- last verdict and a hash of the facts behind it (written by decide)
+  ADD COLUMN investigation jsonb,                    -- money trail and account facts, written by Part A
+  ADD COLUMN judgement     jsonb;                    -- last verdict + hash of its facts, written by Part B
 
--- One checked summary of each bank's rules. run_pk NULL = library, otherwise after a rule change in that run.
 CREATE TABLE rule_sheets (
   id          bigserial PRIMARY KEY,
   bank_id     text NOT NULL REFERENCES banks(id),
-  run_pk      uuid REFERENCES runs(id) ON DELETE CASCADE,
+  run_pk      uuid REFERENCES runs(id) ON DELETE CASCADE,  -- NULL = library
   sheet       jsonb NOT NULL,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX rule_sheets_bank_run ON rule_sheets (bank_id, COALESCE(run_pk::text, ''));
+CREATE UNIQUE INDEX rule_sheets_bank_run ON rule_sheets (bank_id, coalesce(run_pk::text, ''));
 
 ALTER TABLE corrections
-  ADD COLUMN kind        text,                      -- SHOULD_NOT_FREEZE | SHOULD_FREEZE | WRONG_AMOUNT | WRONG_DOCUMENT | WRONG_OUTCOME | WRONG_RELEASE
-  ADD COLUMN fingerprint jsonb;                     -- the facts of the corrected case, to find similar ones
+  ADD COLUMN kind        text,                       -- the mistake type, e.g. SHOULD_NOT_FREEZE
+  ADD COLUMN fingerprint jsonb;                      -- facts of the corrected decision (O3)

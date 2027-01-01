@@ -18,9 +18,9 @@ const STOP_WAIT_MS = 8000;
 const NO_AI_NEEDED = new Set(['BANK_JOINED', 'RUN_STARTED', 'RUN_ENDED']);
 
 const handlers = new Map(); // kind -> AI handler
-const sweepHandlers = [];
 const running = new Map(); // event id -> promise
 const retryAt = new Map(); // event id -> time
+const sweepTasks = new Map(); // fn -> ids of the runs it is still busy with
 let pumping = null;
 let pumpAgain = false;
 let sweepTimer = null;
@@ -31,9 +31,22 @@ export function onEvent(kind, handler) {
   handlers.set(kind, handler);
 }
 
-// Called every few seconds for each run that is going on, with { id, run_id, seconds_per_minute }.
-// Nobody waits for it, so a slow check can't hold up the events.
-export const onSweep = (handler) => sweepHandlers.push(handler);
+// fn(run) is called for each active run on every sweep. Not awaited, and not again for a run while still busy with it.
+export function onSweep(fn) {
+  if (!sweepTasks.has(fn)) sweepTasks.set(fn, new Set());
+}
+
+function runSweepTasks(runs) {
+  for (const [fn, busy] of sweepTasks) {
+    for (const run of runs.filter((r) => !busy.has(r.id))) {
+      busy.add(run.id);
+      Promise.resolve()
+        .then(() => fn(run))
+        .catch((err) => console.error(`sweep task for ${run.run_id}: ${maskText(err.message)}`))
+        .finally(() => busy.delete(run.id));
+    }
+  }
+}
 
 // The lane is read from the current data: a message moves into its case's lane as soon as it is linked,
 // even while it is still being handled. Sorting by n keeps a run in order and lets two runs take turns.
@@ -158,9 +171,6 @@ async function lookAfter(run, { restarted }) {
     if (run.seconds_per_minute && !cityNow(run.id)) await syncClock(run);
     await settleUnclearActions(run.id);
     await refreshStartingFreezes(run.id, run.run_id);
-    for (const handler of sweepHandlers) {
-      handler(run).catch((err) => console.error(`checking ${run.run_id}: ${maskText(err.message)}`));
-    }
   } catch (err) {
     if (err.code === 'RUN_NOT_FOUND') {
       // The city started again and forgot this run.
@@ -182,6 +192,7 @@ async function sweep({ restarted = false } = {}) {
   try {
     active = await activeRuns();
     await Promise.all(active.map((run) => lookAfter(run, { restarted })));
+    if (!stopped) runSweepTasks(active);
   } catch (err) {
     console.error('sweep:', err.message);
     active = [null]; // the database didn't answer: look again later

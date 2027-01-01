@@ -30,14 +30,17 @@ export async function loadCase(caseId) {
           FROM actions a WHERE a.case_id = c.id) AS actions,
        (SELECT COALESCE(json_agg(json_build_object(
             'freezeId', f.city_freeze_id, 'accountId', f.account_id, 'amount', f.amount, 'kind', f.kind, 'status', f.status,
-            'basis', f.basis, 'expiresAt', f.expires_city_at, 'inTrace', f.created_at <= (c.investigation->>'savedAt')::timestamptz)
-            ORDER BY f.created_at), '[]')
+            'basis', f.basis, 'expiresAt', f.expires_city_at) ORDER BY f.created_at), '[]')
           FROM freezes f WHERE f.case_id = c.id) AS freezes,
+       (SELECT COALESCE(json_object_agg(s.account_id, s.amount), '{}') FROM (
+          SELECT f.account_id, sum(f.amount)::int AS amount FROM freezes f
+          WHERE f.case_id = c.id AND f.status = ANY($2) AND f.created_at > (c.investigation->>'savedAt')::timestamptz
+          GROUP BY 1) s) AS frozen_since,
        (SELECT COALESCE(json_agg(json_build_object(
             'caseId', CASE WHEN l.case_a = c.id THEN l.case_b ELSE l.case_a END, 'accountId', l.account_id)), '[]')
           FROM case_links l WHERE c.id IN (l.case_a, l.case_b)) AS links
      FROM cases c JOIN runs r ON r.id = c.run_pk WHERE c.id = $1`,
-    [caseId],
+    [caseId, HOLDING],
   );
   if (!rows[0]) throw new Error(`No case ${caseId}`);
   return rows[0];
@@ -101,6 +104,14 @@ function askedOf({ actions, updates }, now) {
   });
 }
 
+// Our own freezes, and the one that a caller wants lifted, which was there before this case.
+function freezesOf({ freezes, actions }, target) {
+  if (!target || freezes.some((f) => f.freezeId === target.freezeId)) return freezes;
+  const lifted = actions.some((a) => a.type === 'RELEASE_FREEZE' && a.request.freeze_id === target.freezeId && a.status === 'done');
+  const { freezeId, accountId, amount, kind, status, facts } = target;
+  return [...freezes, { freezeId, accountId, amount, kind, status: lifted ? 'RELEASED' : status, basis: facts.basis ?? null, expiresAt: null }];
+}
+
 function deadlinesOf({ ends_at: endsAt }, asked, freezes, now) {
   const all = [
     ...asked.filter((a) => ['WAITING', 'LATER'].includes(a.status)).map((a) => ['ANSWER', addMinutes(a.since, ANSWER_WAIT)]),
@@ -112,30 +123,28 @@ function deadlinesOf({ ends_at: endsAt }, asked, freezes, now) {
 }
 
 export function toCaseFile(row) {
-  const { investigation, freezes } = row;
+  const { investigation } = row;
   const trace = investigation?.trace ?? null;
   const own = investigation?.own ?? [];
   const now = cityNow(row.run_pk) ?? row.last_event_at;
   const stolen = trace?.stolen ?? [];
   const asked = askedOf(row, now);
+  const freezes = freezesOf(row, trace?.releaseTarget);
   // The account in question: where the money was taken, or where it is frozen.
   const account = trace?.releaseTarget?.accountId ?? investigation?.victimAccount ?? null;
   const callers = row.messages.filter((m) => m.reading).map(({ attachments, accounts, ...m }) => ({
     ...m, accounts: accounts ?? [], ownsAccount: (accounts ?? []).includes(account),
   }));
-  // Freezes asked for after the trace. Without them one sum could be frozen twice while the first answer is on its way.
-  const askedSince = (accountId) => freezes
-    .filter((f) => f.accountId === accountId && HOLDING.includes(f.status) && !f.inTrace)
-    .reduce((sum, f) => sum + f.amount, 0);
-
   return CaseFile.parse({
     caseId: row.id,
     runPk: row.run_pk,
     runId: row.run_id,
+    cityCaseId: row.city_case_id,
     now,
     runEndsAt: row.ends_at,
     kind: row.kind ?? 'UNKNOWN',
     duplicateOf: investigation?.duplicateOf ?? null,
+    traced: Boolean(trace),
     callers,
     victim: {
       name: callers.find((c) => c.ownsAccount)?.name ?? investigation?.claimed?.victimName ?? null,
@@ -148,7 +157,8 @@ export function toCaseFile(row) {
       bankId: a.bankId ?? 'UNKNOWN',
       stolenArrived: a.received,
       stillHere: a.stolenLeft,
-      freezeLimit: Math.max(0, a.freezeLimit - askedSince(a.accountId)),
+      // Freezes asked for after the trace count too, or one sum could be frozen twice while an answer is on its way.
+      freezeLimit: Math.max(0, a.freezeLimit - (row.frozen_since[a.accountId] ?? 0)),
       traceRefs: a.evidenceIds,
       checked: trace.checked.includes(a.accountId),
     })),
@@ -157,7 +167,7 @@ export function toCaseFile(row) {
     evidence: evidenceOf(row, trace),
     asked,
     actions: row.actions.map(({ result, readyAt, ...a }) => ({ ...a, key: a.key.slice(row.id.length + 1) })),
-    freezes: freezes.map(({ inTrace, ...f }) => f),
+    freezes,
     linkedCases: row.links,
     corrections: [], // filled in by the decision step, which knows what it is about to decide
     deadlines: deadlinesOf(row, asked, freezes, now),

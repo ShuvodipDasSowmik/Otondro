@@ -14,7 +14,6 @@ const schema = z.object({
   CITY_URL: z.url().transform((u) => u.replace(/\/+$/, '')),
   CITY_KEY: z.string().default(''),
   CITY_SOURCE: z.enum(['test_runner', 'evaluator']).default('test_runner'),
-  PIPELINE: z.enum(['on', 'off']).default('off'),
   ML_SERVER_URL: z.url().default('http://127.0.0.1:8000').transform((u) => u.replace(/\/+$/, '')),
   ADMIN_EMAIL: z.string().optional(),
   ADMIN_PASSWORD: z.string().optional(),
@@ -26,6 +25,7 @@ const schema = z.object({
   GEMINI_MODEL_MEDIUM: z.string().default(''),
   GEMINI_MODEL_HEAVY: z.string().default(''),
   GEMINI_PRICES_JSON: z.string().default(''), // {"<model id>": {"in": 0.1, "out": 0.4}}, USD per 1M tokens
+  PIPELINE: z.enum(['on', 'off']).default('off'), // case pipeline AI handlers
 });
 
 // Empty values count as unset so defaults apply.

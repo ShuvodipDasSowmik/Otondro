@@ -14,7 +14,8 @@
     "seed:admin": "node scripts/seed-admin.js",
     "show-run": "node scripts/show-run.js",
     "smoke-run": "node scripts/smoke-run.js",
-    "prepare:docs": "node scripts/prepare-docs.js"
+    "prepare:docs": "node scripts/prepare-docs.js",
+    "rule-sheets": "node scripts/rule-sheets.js"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.2.1",

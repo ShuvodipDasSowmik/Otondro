@@ -103,7 +103,7 @@ async function askAi(event, runPk) {
   } catch (err) {
     if (!(err instanceof LlmError)) throw err;
     console.error('reading a message without AI:', err.message);
-    return { data: null, callIds: [] };
+    return { data: null, callIds: err.usage?.callIds ?? [] };
   }
 }
 

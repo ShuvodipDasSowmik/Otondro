@@ -35,7 +35,7 @@ function priceOverride(model) {
   }
 }
 
-// Prices are in llmCosts.js. GEMINI_PRICES_JSON replaces them for one model id.
+// Prices come from llmCosts.js; GEMINI_PRICES_JSON overrides them per model id.
 export function estimateUsd(model, tokensIn, tokensOut) {
   const price = priceOverride(model);
   return price ? (tokensIn * price.in + tokensOut * price.out) / 1_000_000 : costUsd(model, tokensIn, tokensOut);
@@ -81,29 +81,28 @@ async function post(model, key, body, timeoutMs) {
 }
 
 async function logCall({ runPk, caseId, stage, model, tokensIn, tokensOut, usd, latencyMs, ok }) {
+  let id = null;
   try {
     const { rows } = await query(
       `INSERT INTO llm_calls (run_pk, case_id, stage, model, tokens_in, tokens_out, usd, latency_ms, ok)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
       [runPk, caseId, stage, model, tokensIn, tokensOut, usd, latencyMs, ok],
     );
+    id = rows[0].id;
     if (caseId && usd > 0) {
       await query('UPDATE cases SET cost_usd = cost_usd + $1, updated_at = now() WHERE id = $2', [usd, caseId]);
     }
-    return rows[0].id;
   } catch (err) {
     console.error('llm cost log failed:', err.message);
-    return null;
   }
+  return id;
 }
 
 const toApiPart = (part) =>
   part.pdfBase64 ? { inlineData: { mimeType: 'application/pdf', data: part.pdfBase64 } } : { text: part.text };
 
-/**
- * Returns { data, usage: { tokensIn, tokensOut, usd, model, latencyMs, callIds } }. Usage covers all attempts.
- * callIds: for attachLlmCalls, when the call was made before its case was opened.
- */
+/** Returns { data, usage: { tokensIn, tokensOut, usd, model, latencyMs, callIds } }. Usage covers all attempts.
+ *  callIds are the llm_calls rows written (for attachLlmCalls). A thrown LlmError carries the same `usage`. */
 export async function generateJson({
   tier,
   system,
@@ -182,7 +181,7 @@ export async function generateJson({
     usage.tokensOut += tokensOut;
     usage.usd += usd;
     const callId = await logCall({ runPk, caseId, stage, model, tokensIn, tokensOut, usd, latencyMs: Date.now() - t0, ok });
-    if (callId) usage.callIds.push(callId);
+    if (callId !== null) usage.callIds.push(callId);
 
     if (ok) {
       usage.latencyMs = Date.now() - started;
@@ -214,5 +213,5 @@ export async function generateJson({
     attempt++;
   }
 
-  throw new LlmError(`Gemini call failed (${stage}, ${model}): ${failure}`);
+  throw Object.assign(new LlmError(`Gemini call failed (${stage}, ${model}): ${failure}`), { usage });
 }
