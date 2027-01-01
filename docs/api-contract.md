@@ -65,7 +65,47 @@ Middleware for later bank routes: `requireAuth` → `requireRole('bank_officer')
 |---|---|---|---|---|
 | POST | `/events` | `Authorization: Bearer <CITY_KEY>` | any city event (`run_id`, `n`, `kind`, `at`, ...) — see `docs/city/openapi.json` webhook `event` | `200 { "ok": true }` within 5 s, always after the event is stored. Duplicate `(run, n)` → still `200`. Wrong/missing key → `401` |
 
-M0 stores the event (masked) and answers. `BANK_JOINED` is handled in M0 too: store the token, then call `POST {CITY_URL}/v1/runs/{run}/banks/{bank}/connect` with `{ "token" }` **after** replying. Other kinds stay `new` for the event-processing module.
+The route stores the event (masked) and answers; the event worker does the rest. `CONNECTION_CHECK` is answered but not stored.
+
+## Engine functions (inside `server/`, F2 to F4)
+
+Not HTTP routes: these are the functions the AI features call. `caseId` is always **our** uuid (`cases.id`), never the city's `K-1`. Amounts are whole taka. Free text is masked before it is saved.
+
+### Receive events: `services/eventWorker.js`
+```js
+onEvent('MESSAGE', async (event, ctx) => { ... })   // register once, at startup
+```
+- `event`: the city event as in `docs/city/openapi.json`, phone numbers masked. `ctx`: `{ runPk, runId, eventId, attempt, caseId | null, action? }`.
+- Kinds: `MESSAGE`, `CALLER_UPDATE`, `ACTION_RESULT` (`ctx.action` is our `actions` row), `TRANSFER_SEEN`, `FREEZE_LAPSED`, `RULE_CHANGE`.
+- Events of one case run in order; different cases run side by side. A handler that throws runs again (3 tries), so **it must be safe to run twice**.
+- Already done before your handler runs: the message is in `case_messages`, action and freeze rows are up to date, the caller's answer is in the timeline, and freezes named in a rule change are `UNDER_REVIEW`.
+
+### Act on the city and record it: `services/cityActions.js`
+| Function | Returns |
+|---|---|
+| `openCase({ runPk, messageIds, title, kind, banks })` | the `cases` row. Safe to repeat |
+| `addMessageToCase(caseId, messageId)` | nothing |
+| `startAction(caseId, action, key)` | the `actions` row. `action` is the city's body, such as `{ type: 'REQUEST_FREEZE', account_id, amount, basis, evidence }`. `key` names this step in the case, such as `freeze:NB-4471:1`; the same key never acts twice |
+| `closeCase(caseId, { outcome, messageToCaller, reportToBank, evidence })` | the `cases` row |
+| `replyToMessage(runPk, messageId, text)` | nothing |
+
+`actions.status`: `pending` → `sent` → `done` \| `rejected` (see `reason`), or `unknown` while we find out whether an unanswered request worked. `pending` with reason `BANK_DOWN` means that the bank is down and we keep trying. Results arrive later as `ACTION_RESULT`.
+
+### Look things up: `services/cityClient.js`
+`getTransfer(runId, ref)`, `getAccount(runId, id)`, `getAccountTransfers(runId, id, { from, to })`, `getRunFile(runId, fileId)` → `Buffer`, `getFreeze(runId, id)`, `listDocuments({ issuer })`, `listRunDocuments(runId, { issuer })`, `getDocumentFile(docId)` → `Buffer`. They throw `CityError` with the city's `code`, such as `ACCOUNT_NOT_FOUND`.
+
+### Record: `services/caseRecords.js`
+| Function | Use |
+|---|---|
+| `addStep(caseId, { actor, title, detail, result, evidenceIds, documentId, confidence, unsure, bankId, data })` | One timeline step. `actor`: `event \| ai \| action \| result \| caller \| officer \| system`. Steps with a `bankId` hold that bank's details (`data.bankId`), so the portal can hide them from other banks |
+| `recordDecision(caseId, { action, reason, confidence, documentId, evidenceIds, factorsFor, factorsAgainst, unsureAbout })` | An AI decision. `unsureAbout: []` means sure |
+| `updateCase(caseId, { title, summary, kind, amountAtStake, addBanks, addFlags })` | Case fields |
+| `recordLlmCall({ runPk, caseId, stage, model, tokensIn, tokensOut, latencyMs, ok })` | Only for AI calls that don't go through `generateJson`, which already saves its cost (calling both would count it twice). `tokensOut` includes thinking tokens. Returns `{ id, usd }` |
+| `attachLlmCalls(ids, caseId)` | For calls made before the case was opened |
+| `recordFailure({ runPk, caseId, kind, bankId, detail })`, `resolveFailures({ runPk, kind, bankId })` | What failed, and that it recovered |
+
+### City time: `services/cityClock.js`
+`cityNow(runPk)` → city time string, `realMsUntil(runPk, cityTime)` → milliseconds.
 
 ## mlserver (Python): internal `ML_SERVER_URL` = `http://127.0.0.1:8000` (called by server only)
 

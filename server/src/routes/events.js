@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { config } from '../config.js';
 import { HttpError } from '../middleware/errors.js';
 import { eventsLimit } from '../middleware/rateLimit.js';
-import { processEvent, storeEvent } from '../services/events.js';
+import { storeEvent } from '../services/events.js';
+import { wake } from '../services/eventWorker.js';
 
 const digest = (s) => createHash('sha256').update(s).digest();
 const expected = digest(`Bearer ${config.CITY_KEY}`);
@@ -27,9 +28,10 @@ const router = Router();
 
 router.post('/', eventsLimit, requireCityKey, express.json({ limit: '1mb' }), async (req, res) => {
   const event = eventSchema.parse(req.body);
-  const stored = await storeEvent(event);
+  // A connection check belongs to no run (it says R-0), so there is nothing to keep.
+  const stored = event.kind === 'CONNECTION_CHECK' ? null : await storeEvent(event);
   res.json({ ok: true });
-  if (stored) processEvent(event, stored);
+  if (stored) wake();
 });
 
 export default router;
