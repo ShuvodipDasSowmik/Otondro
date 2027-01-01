@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+@theme {
+  /* Surfaces: the docket paper */
+  --color-paper: #F4F1EA;
+  --color-surface: #FFFFFF;
+  --color-sunk: #ECE8DE;
+  --color-rule: #DAD4C6;
+  --color-rule-strong: #B7AF9E;
+  /* Ink */
+  --color-ink: #18212B;
+  --color-ink-muted: #4B5461;
+  --color-ink-faint: #646B74;
+  --color-on-ink: #F4F1EA;
+  --color-on-ink-muted: #C9C4B8;
+  /* Brand: banknote green */
+  --color-primary: #1E5B47;
+  --color-primary-hover: #164536;
+  --color-primary-tint: #E2EEE7;
+  --color-on-primary: #FFFFFF;
+  /* Semantic */
+  --color-freeze: #1C5D86;
+  --color-freeze-tint: #E1EBF3;
+  --color-danger: #A8322B;
+  --color-danger-hover: #8A2721;
+  --color-danger-tint: #F7E3E0;
+  --color-warning: #875800;
+  --color-warning-tint: #F7ECD2;
+  --color-success: #2D6A3A;
+  --color-success-tint: #E3EFE0;
+  --color-info: #3F5A73;
+  --color-info-tint: #E6EBF0;
+  /* AI output: ballpoint annotation blue */
+  --color-ai: #3A4AA3;
+  --color-ai-tint: #E7E9F6;
+  /* Browser surfaces */
+  --color-focus: #1C5D86;
+  --color-selection: #CFE2D7;
+
+  --font-display: "Source Serif 4", "Noto Sans Bengali", Georgia, serif;
+  --font-sans: "IBM Plex Sans", "Noto Sans Bengali", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "Noto Sans Bengali", ui-monospace, monospace;
+
+  --radius-control: 4px;
+  --radius-card: 6px;
+  --radius-pill: 9999px;
+
+  --shadow-card: 0 1px 2px rgb(24 33 43 / 0.06), 0 2px 6px rgb(24 33 43 / 0.04);
+  --shadow-pop: 0 12px 28px -8px rgb(24 33 43 / 0.24), 0 2px 6px rgb(24 33 43 / 0.08);
+  --shadow-stamp: 0 3px 10px -4px rgb(24 33 43 / 0.22);
+
+  --ease-settle: cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-stamp: stamp 420ms var(--ease-settle) both;
+  --animate-caret: caret 1s steps(2) infinite;
+
+  @keyframes stamp {
+    0% { opacity: 0; transform: scale(1.22) rotate(-7deg); filter: blur(3px); }
+    100% { opacity: 1; transform: scale(1) rotate(-2deg); filter: blur(0); }
+  }
+  @keyframes caret { 50% { opacity: 0; } }
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { color-scheme: light; }
+  ::selection { background: var(--color-selection); color: var(--color-ink); }
+  :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+  input, textarea, select { caret-color: var(--color-primary); }
+  a { text-underline-offset: 3px; }
+  * { scrollbar-width: thin; scrollbar-color: var(--color-rule-strong) transparent; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--color-rule-strong); border-radius: 9999px; border: 2px solid var(--color-paper); }
+  [hidden] { display: none !important; }
+  svg.ic { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+}
