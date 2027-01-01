@@ -198,18 +198,8 @@ const heldFreezes = (file, atRunEnd) =>
 
 const outcomeFor = (saved, stolen) => (saved <= 0 ? 'LOST' : saved >= stolen ? 'RECOVERED' : 'PARTIAL');
 
-// We never freeze an honest shop, whatever the judge makes of the story.
-const onlyPaidShops = (file) =>
-  file.stolenTransfers.length > 0 &&
-  file.stolenTransfers.every((t) => file.holders.some((h) => h.accountId === t.to && h.risk.shop === 'yes'));
-
 function closeTheft(file, plan, frozen, why) {
   const saved = Math.min(sum(frozen), file.stolenTotal);
-  // Not LOST: that would tell the caller that the money is gone, while the shop has it.
-  if (saved <= 0 && onlyPaidShops(file)) {
-    plan.unsureAbout.push('The caller reports this payment as theft. An officer should check it with the shop.');
-    return closeWith(file, plan, 'REJECTED', 'The money went to an honest shop, which we never freeze.');
-  }
   const outcome = outcomeFor(saved, file.stolenTotal);
   const reason = why ?? {
     RECOVERED: 'All the stolen money is frozen.',
