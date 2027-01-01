@@ -12,6 +12,8 @@ const told = new Map(); // case -> what we already acted on
 async function checkCase(caseId) {
   const row = await loadCase(caseId);
   if (!row.investigation) return; // its message is still being handled
+  // The run is about to end: close now on what we know. Tracing again or reading files first made the close late (R-7).
+  if (toCaseFile(row).deadlines.some((d) => d.kind === 'RUN_ENDS' && d.passed)) return advanceCase(caseId, { trigger: 'RUN_ENDS' });
   if (!isReading(caseId) && unreadFiles(row).length) startReadingFiles(caseId);
 
   const { trace } = row.investigation;

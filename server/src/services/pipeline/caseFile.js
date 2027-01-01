@@ -4,14 +4,17 @@ import { addMinutes, cityNow } from '../cityClock.js';
 import { ANSWER_WAIT, CaseFile, LATER_WAIT, RENEW_BEFORE_MINUTES } from './types.js';
 
 const ASK_TAKES = 5; // city minutes
-const BEFORE_RUN_ENDS = 4;
+const BEFORE_RUN_ENDS = 4; // city minutes, at least
+// Real seconds the run-end close needs: the deadline check runs every 10 s and a close takes a few city calls.
+// At 1 s per city minute, 4 city minutes were only 4 real seconds and every close reached the city too late (R-7).
+const CLOSE_REAL_SECONDS = 20;
 const HOLDING = ['REQUESTED', 'STARTING', 'ACTIVE', 'UNDER_REVIEW'];
 const POLICE = /police|general diary|\bG\.?D\.?\b|পুলিশ|থানা|জিডি|সাধারণ ডায়েরি/i;
 
 // One round trip for the whole case.
 export async function loadCase(caseId) {
   const { rows } = await query(
-    `SELECT c.*, r.run_id, r.ends_at,
+    `SELECT c.*, r.run_id, r.ends_at, r.seconds_per_minute AS run_seconds_per_minute,
        (SELECT max(e.city_at) FROM events e WHERE e.run_pk = c.run_pk) AS last_event_at,
        (SELECT COALESCE(json_agg(json_build_object(
             'messageId', m.city_message_id, 'bankId', m.bank_id, 'customerId', m.customer_id, 'name', m.customer_name,
@@ -116,13 +119,14 @@ function freezesOf({ freezes, actions }, target) {
   return [...freezes, { freezeId, accountId, amount, kind, status: lifted ? 'RELEASED' : status, basis: facts.basis ?? null, expiresAt: null }];
 }
 
-function deadlinesOf({ ends_at: endsAt }, asked, freezes, now) {
+function deadlinesOf({ ends_at: endsAt, run_seconds_per_minute: spm }, asked, freezes, now) {
+  const beforeEnd = Math.max(BEFORE_RUN_ENDS, Math.ceil(CLOSE_REAL_SECONDS / (spm || 9)));
   const all = [
     ...asked.filter((a) => a.status === 'WAITING').map((a) => ['ANSWER', addMinutes(a.since, ANSWER_WAIT)]),
     ...asked.filter((a) => a.status === 'LATER').map((a) => ['ANSWER', addMinutes(a.since, LATER_WAIT)]),
     ...freezes.filter((f) => f.kind === 'TEMPORARY' && f.status === 'ACTIVE' && f.expiresAt)
       .map((f) => ['FREEZE_ENDS', addMinutes(f.expiresAt, -RENEW_BEFORE_MINUTES)]),
-    ...(endsAt ? [['RUN_ENDS', addMinutes(endsAt, -BEFORE_RUN_ENDS)]] : []),
+    ...(endsAt ? [['RUN_ENDS', addMinutes(endsAt, -beforeEnd)]] : []),
   ];
   return all.map(([kind, at]) => ({ kind, at, passed: Date.parse(at) <= Date.parse(now) }));
 }
