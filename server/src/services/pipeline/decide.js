@@ -457,14 +457,22 @@ async function consult(file, plan, mode, action, amount, judge, sheets) {
   }
   const corrections = [...new Map([...file.corrections, ...similar].map((c) => [c.id, c])).values()].slice(0, 2);
   // Corrections that contradict each other are no guidance, so the judge doesn't see them either.
-  const result = await runJudge(file, mode, { corrections: corrections.filter((c) => !c.conflict), amount, call: judge });
+  const holding = file.freezes.some((f) => f.status === 'ACTIVE');
+  const result = await runJudge(file, mode, {
+    corrections: corrections.filter((c) => !c.conflict), amount, call: judge,
+    confirmIf: (r) => holding && r.verdict === 'NOT_THEFT',
+  });
   plan.confidence = result.confidence;
   plan.factorsFor = result.factorsFor;
   plan.factorsAgainst = result.factorsAgainst;
   plan.unsureAbout = [...result.unsureAbout];
   // Giving money back to a thief can't be undone, so that needs more than an ordinary no.
-  const undoes = result.verdict === 'NOT_THEFT' && file.freezes.some((f) => f.status === 'ACTIVE');
-  const verdict = result.confidence < (undoes ? LIMITS.confidence : STRONG_VERDICT) ? 'UNSURE' : result.verdict;
+  // Only the medium model's confident "not a theft" may lift a freeze we placed (seen in D2: a light "no" after
+  // "I sent it myself" tried to release a correct freeze).
+  const undoes = result.verdict === 'NOT_THEFT' && holding;
+  const confirmed = !undoes || (result.tier === 'medium' && result.confidence >= LIMITS.confidence);
+  if (undoes && !confirmed) plan.unsureAbout.push('Only a second, stronger opinion may lift our own freeze, and it did not confirm.');
+  const verdict = !confirmed || result.confidence < (undoes ? LIMITS.confidence : STRONG_VERDICT) ? 'UNSURE' : result.verdict;
   return applyCorrectionGuidance(plan, corrections, verdict);
 }
 
@@ -495,6 +503,12 @@ function undoFreezes(file, plan, sheets) {
   }
   if (plan.actions.some((a) => a.action.type === 'RELEASE_FREEZE')) return finish(plan, 'RELEASE', 'This is not a theft after all, so we lift our own freeze.');
   if (plan.waiting) return finish(plan, 'WAIT', 'Waiting for the bank to lift our freeze.');
+  // The bank kept the money frozen: close on what is really held, so the caller and the bank hear the truth.
+  const stillHeld = file.freezes.filter((f) => f.status === 'ACTIVE');
+  if (stillHeld.length) {
+    plan.unsureAbout.push('We judged this not a theft, but the bank refused to lift our freeze. An officer should review it.');
+    return closeTheft(file, plan, stillHeld, 'The bank kept the money frozen, so the case closes on what is held.');
+  }
   return closeWith(file, plan, 'REJECTED', 'The records and the story do not show a theft.');
 }
 

@@ -15,6 +15,7 @@ Judge only the story. Code picks the accounts and the amounts; you never do.
 mode "theft": verdict THEFT, NOT_THEFT or UNSURE. Was the money taken by deceit or without the owner's consent?
 mode "release": verdict RELEASE, KEEP or UNSURE. Is the frozen money honestly the account owner's (so the freeze is wrong)?
 Be honest: answer UNSURE when the facts do not settle it. A wrong freeze harms an innocent person.
+Money the owner sent themselves because somebody deceived them (a fake prize, job, scholarship or officer, an advance fee, a code shared with a caller) IS theft: "I sent it myself" does not make it NOT_THEFT.
 A quarrel over goods, a price or a late delivery is not theft. A payment that matches a normal habit is evidence against theft.
 A claimed salary, tuition or rent must fit the amounts, payers and dates in the records.
 Officer corrections of similar cases are guidance: weigh them, and list in usedCorrections the ids you relied on.
@@ -115,11 +116,12 @@ const callModel = ({ tier, system, facts, schema, caseId, runPk }) =>
  * @returns {Promise<{verdict, confidence, factorsFor, factorsAgainst, unsureAbout, usedCorrections, tier, factsHash}>}
  * Never throws: a failed model call is UNSURE.
  */
-export async function runJudge(file, mode, { corrections = [], amount = 0, call = callModel } = {}) {
+export async function runJudge(file, mode, { corrections = [], amount = 0, call = callModel, confirmIf = () => false } = {}) {
   const facts = factSheet(file, mode, corrections);
   const factsHash = createHash('sha256').update(`${JUDGE_SYSTEM}\n${JSON.stringify(facts)}`).digest('hex');
   const stored = await readStored(file.caseId, factsHash);
-  if (stored) return stored;
+  // A stored light answer that needs confirming is not reused: the medium model must see it first.
+  if (stored && !(confirmIf(stored) && stored.tier !== 'medium')) return stored;
 
   const schema = schemaFor(mode);
   const ask = async (tier) => {
@@ -135,7 +137,8 @@ export async function runJudge(file, mode, { corrections = [], amount = 0, call 
     result = null;
   }
   const notes = [];
-  if (!result || result.confidence < LIMITS.confidence || amount > LIMITS.largeAmount) {
+  // confirmIf: the caller needs the medium model to agree before acting on this answer (e.g. lifting our own freeze).
+  if (!result || result.confidence < LIMITS.confidence || amount > LIMITS.largeAmount || confirmIf(result)) {
     if (file.costUsd > LIMITS.budgetUsd) {
       notes.push('No second opinion: the AI budget of this case is used up.');
     } else {

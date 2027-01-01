@@ -484,12 +484,33 @@ test('no theft after all: our own freeze is lifted, then the case closes', async
   assert.equal((await run(file({ actions: sent('sent') }), options)).decision.action, 'WAIT');
   const lifted = await run(file({ actions: sent('done'), freezes: [{ ...held, status: 'RELEASED' }] }), { ...options, verdict: 'THEFT' });
   assert.deepEqual([lifted.close.outcome, lifted.actions], ['REJECTED', []]);
+  // The bank refused to lift it, so the money is still frozen: never tell the caller nothing is held.
   const refused = await run(file({ actions: sent('rejected') }), options);
-  assert.equal(refused.close.outcome, 'REJECTED');
-  assert.match(refused.close.reportToBank, /officer/);
+  assert.equal(refused.close.outcome, 'RECOVERED');
+  assert.ok(refused.decision.unsureAbout.some((u) => /officer/.test(u)));
   clearJudgements();
   const half = await run(file(), { ...options, confidence: 0.65 });
   assert.equal(half.close.outcome, 'RECOVERED', 'not sure enough to give the money back');
+});
+
+// Seen in test-7 / D2: after "I sent it myself" the light model said NOT_THEFT and we tried to lift a correct freeze.
+test('lifting our own freeze needs the medium model to confirm', async () => {
+  const file = caseFile({ freezes: [held], asked: askedHow('AVAILABLE'), evidence: [statement] });
+  const byTier = (answers) => async ({ tier }) => ({
+    data: { ...answers[tier], factorsFor: ['f'], factorsAgainst: [], unsureAbout: [], usedCorrections: [] },
+  });
+  clearJudgements();
+  const overruled = await decide(file, { sheets: undoSheets, judge: byTier({
+    light: { verdict: 'NOT_THEFT', confidence: 0.9 }, medium: { verdict: 'THEFT', confidence: 0.85 } }) });
+  assert.ok(!types(overruled).includes('RELEASE_FREEZE'), 'medium says theft: the freeze stays');
+  clearJudgements();
+  const timid = await decide(file, { sheets: undoSheets, judge: byTier({
+    light: { verdict: 'NOT_THEFT', confidence: 0.9 }, medium: { verdict: 'NOT_THEFT', confidence: 0.6 } }) });
+  assert.ok(!types(timid).includes('RELEASE_FREEZE'), 'medium not sure: the freeze stays');
+  clearJudgements();
+  const agreed = await decide(file, { sheets: undoSheets, judge: byTier({
+    light: { verdict: 'NOT_THEFT', confidence: 0.9 }, medium: { verdict: 'NOT_THEFT', confidence: 0.9 } }) });
+  assert.deepEqual(types(agreed), ['RELEASE_FREEZE'], 'both agree, confidently: lift it');
 });
 
 test('money that was released is not frozen again', async () => {
