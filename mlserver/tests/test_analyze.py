@@ -233,6 +233,17 @@ def test_money_split_into_many_small_parts_is_followed():
     assert sum(account(result, p)["freezeLimit"] for p in parts) == 60000
 
 
+def test_a_small_payment_that_the_victim_reported_counts():
+    """A large and a very small theft in one report: the small one can be frozen too, also at a limited bank."""
+    for limited in (False, True):
+        city, large = theft()
+        city.open("SK-5", own=300, history=[400, 500, 450], limited=limited)
+        small = city.move("BC-1", "SK-5", 600, 1)
+        assert "SK-5" in city.call([large, small], look_up=["BC-1", "BC-2"])["needAccounts"]
+        found = account(city.call([large, small]), "SK-5")
+        assert (found["freezeLimit"], found["trailEnds"]) == (600, "HELD")
+
+
 def test_a_few_small_purchases_are_not_a_split():
     city, ref = theft()
     for i in range(4):

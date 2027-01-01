@@ -2,7 +2,7 @@
 
 # Returned with every answer, so an old decision can be explained with the limits of that day.
 # Change it whenever a limit or a rule changes.
-METHOD_VERSION = "1.5"
+METHOD_VERSION = "1.6"
 
 # How unusual an amount must be (modified z-score). 3.5 is the common textbook cut-off, not tuned by us.
 UNUSUAL_SCORE = 3.5
@@ -23,7 +23,7 @@ SHOP_MIN_MONTHLY_TRANSFERS = 5
 
 # Unsure if the ways of splitting mixed money differ by more than this share of what the account received.
 TRACE_MAX_SPREAD = 0.5
-# Parts of a theft smaller than this share are shown, but not followed further.
+# Parts of a theft smaller than this share are shown, but not followed further. Payments the victim reported always are.
 MIN_FOLLOW_SHARE = 0.02
 # ... unless one account sends at least this many of them to people it never paid before: it is splitting the theft.
 SPLIT_MIN_PAYMENTS = 5
