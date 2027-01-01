@@ -1,19 +1,20 @@
-// PART B (decision + action): F12 safety check + carrying out a Plan, freeze upkeep, rule changes.
-import { recordDecision } from '../caseRecords.js';
-import { closeCase, startAction } from '../cityActions.js';
+// PART B (decision + action): F12 safety check, carrying out a Plan, freeze upkeep, rule changes.
 
-/** Code-only check of every planned freeze/confirm/release against findRules(): document of the holding bank,
- *  all evidence it asks for, amount ≤ what is still there, approval above the limit, right channel. */
-export function checkPlan(caseFile, plan) {
-  return { allowed: plan.actions, blocked: [] };
+/**
+ * Code-only check of every planned freeze/confirm/release against the rule sheets.
+ * Stub: passes the decision on but no action and no closing, so nothing unchecked is ever sent.
+ * @returns {{plan: object, blocked: {action: object, reason: string}[]}}
+ */
+export function checkPlan(caseFile, plan, sheets) {
+  return { plan: { ...plan, actions: [], close: null }, blocked: [] };
 }
 
 export async function executePlan(caseFile, plan) {}
 
-/** FREEZE_LAPSED: the freeze ended; decide again (maybe re-freeze if the rule allows renewal). */
+/** FREEZE_LAPSED: decide again. Returns the case id to advance, or null. */
 export async function onFreezeLapsed(event, ctx) {
   return ctx.caseId ?? null;
 }
 
-/** RULE_CHANGE: applyRuleChange(runPk, event) (bankRules.js), then advanceCase for cases with freezes under review. */
+/** RULE_CHANGE: apply the change, new rule sheet, then advanceCase for the affected cases itself. */
 export async function onRuleChange(event, ctx) {}

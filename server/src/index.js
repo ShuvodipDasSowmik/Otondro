@@ -4,7 +4,7 @@ import { pool, query } from './db.js';
 import { startWorker, stopWorker } from './services/eventWorker.js';
 
 // The case pipeline registers its AI handlers before the worker starts. Off until Part A's buildCaseFile exists.
-if (process.env.PIPELINE === 'on') await import('./services/pipeline/index.js');
+if (config.PIPELINE === 'on') (await import('./services/pipeline/index.js')).registerPipeline();
 
 if (!config.CITY_KEY) {
   console.warn('WARNING: CITY_KEY is empty. POST /events rejects every request with 401.');
