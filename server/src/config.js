@@ -14,6 +14,7 @@ const schema = z.object({
   CITY_URL: z.url().transform((u) => u.replace(/\/+$/, '')),
   CITY_KEY: z.string().default(''),
   CITY_SOURCE: z.enum(['test_runner', 'evaluator']).default('test_runner'),
+  ML_SERVER_URL: z.url().default('http://127.0.0.1:8000').transform((u) => u.replace(/\/+$/, '')),
   ADMIN_EMAIL: z.string().optional(),
   ADMIN_PASSWORD: z.string().optional(),
   ADMIN_NAME: z.string().default('Admin'),

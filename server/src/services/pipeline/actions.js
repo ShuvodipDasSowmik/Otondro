@@ -7,6 +7,7 @@ import { bankOfAccount, closeCase, startAction } from '../cityActions.js';
 import { maskText } from '../phoneMask.js';
 import { advanceCase } from './orchestrator.js';
 import { clearRuleSheets } from './ruleSheet.js';
+import { RENEW_BEFORE_MINUTES } from './types.js';
 
 // ---------- Small helpers ----------
 
@@ -18,7 +19,6 @@ const ASK_INFO = [
   'POLICE_REPORT', 'HOW_IT_HAPPENED', 'SOURCE_OF_MONEY',
 ];
 const PREFIX = { 'BC-': 'BCB', 'DW-': 'DOEL', 'NB-': 'NEON', 'OH-': 'OHB', 'SK-': 'SKY' }; // as in migration 001
-const RENEW_WITHIN_MS = 10 * 60_000; // city time before a temporary freeze ends
 const SIM_HOURS = 72;
 
 const taka = (n) => `${Number(n).toLocaleString('en-US')} taka`;
@@ -68,17 +68,19 @@ function evidenceProblem(file, entry, request, account) {
 
 // ---------- Freezes ----------
 
-// Money already frozen or asked for, each request counted once.
+// Money already frozen or asked for, each request counted once. A temporary freeze and its renewal hold the same money.
 function heldMoney(file) {
+  const isRenewal = (account, amount) =>
+    file.freezes.some((f) => f.accountId === account && f.amount === amount && f.kind === 'TEMPORARY' && f.status === 'ACTIVE');
   const open = file.actions
-    .filter((a) => a.type === 'REQUEST_FREEZE' && OPEN.includes(a.status))
+    .filter((a) => a.type === 'REQUEST_FREEZE' && OPEN.includes(a.status) && !isRenewal(a.request.account_id, a.request.amount))
     .map((a) => ({ account: a.request.account_id, amount: a.request.amount, basis: a.request.basis }));
   const unmatched = [...open];
   const held = [...open];
   for (const f of file.freezes) {
     const item = { account: f.accountId, amount: f.amount, basis: f.basis, freeze: f };
     if (HELD.includes(f.status)) held.push(item);
-    else if (f.status === 'REQUESTED') {
+    else if (f.status === 'REQUESTED' && !isRenewal(f.accountId, f.amount)) {
       const i = unmatched.findIndex((o) => o.account === f.accountId && o.amount === f.amount);
       if (i >= 0) unmatched.splice(i, 1);
       else held.push(item);
@@ -88,7 +90,7 @@ function heldMoney(file) {
 }
 
 const endsSoon = (file, freeze) =>
-  freeze.kind === 'TEMPORARY' && Boolean(freeze.expiresAt) && Date.parse(freeze.expiresAt) - Date.parse(file.now) <= RENEW_WITHIN_MS;
+  freeze.kind === 'TEMPORARY' && Boolean(freeze.expiresAt) && Date.parse(freeze.expiresAt) - Date.parse(file.now) <= RENEW_BEFORE_MINUTES * 60_000;
 
 // "23:30".."06:00" goes across midnight. Both ends are inside the window, as in decide.js.
 function inWindow(now, { from, to }) {
@@ -148,6 +150,11 @@ function checkFreeze(file, action, sheets, state) {
   if (entries.some((e) => e.oneRequestPerAccount) && requestedBefore) return `${holder.bankId} takes only one request per account`;
 
   if (amount + sum(here) > holder.stillHere) return `more than the ${taka(holder.stillHere)} of stolen money still in the account`;
+  // freezeLimit already counts earlier freezes, also those of other cases, but not the rest of this plan.
+  const alsoAsked = state.held.filter((h) => h.planned && h.account === account);
+  if (!renewed && holder.freezeLimit !== undefined && amount + sum(alsoAsked) > holder.freezeLimit) {
+    return `only ${taka(holder.freezeLimit)} in the account can still be frozen`;
+  }
   if (amount + sum(held) > file.stolenTotal) return `the freezes would be more than the ${taka(file.stolenTotal)} stolen`;
 
   const totals = {
@@ -157,7 +164,7 @@ function checkFreeze(file, action, sheets, state) {
   const problems = entries.map((entry) => entryProblem(file, entry, action, totals));
   if (!problems.includes(null)) return problems[0];
 
-  state.held.push({ account, amount, basis });
+  state.held.push({ account, amount, basis, planned: true });
   state.planned.add(`${account}|${amount}`);
   if (renewed) state.renewed.add(renewed);
   return null;
@@ -195,6 +202,9 @@ function identityProblem(file, account) {
   return simChanged ? `the SIM changed in the last ${SIM_HOURS} hours, so a one-time code proves nothing` : null;
 }
 
+// A theft case holds only freezes that we asked for ourselves. Undoing our own mistake needs nobody's permission.
+const isOurs = (file) => file.kind === 'THEFT';
+
 function checkRelease(file, action, sheets) {
   const freeze = freezeOf(file, action.freeze_id);
   if (!freeze || !HELD.includes(freeze.status)) return 'there is no such freeze to release';
@@ -204,7 +214,7 @@ function checkRelease(file, action, sheets) {
   if (!entries.length) return `no document allows a release at ${bankId}`;
   const problems = entries.map((entry) => evidenceProblem(file, entry, action, freeze.accountId));
   if (!problems.includes(null)) return problems[0];
-  return identityProblem(file, freeze.accountId);
+  return isOurs(file) ? null : identityProblem(file, freeze.accountId);
 }
 
 const WELL_FORMED = {
@@ -378,8 +388,10 @@ export async function onRuleChange(event, ctx) {
   const { documentId } = await applyRuleChange(ctx.runPk, event);
   clearRuleSheets(event.bank);
   const { rows } = await query(
-    `SELECT c.id, EXISTS (SELECT 1 FROM freezes f WHERE f.case_id = c.id AND f.bank_id = $2 AND f.status = 'UNDER_REVIEW') AS review
-     FROM cases c WHERE c.run_pk = $1 AND c.status <> 'closed' AND c.banks @> ARRAY[$2]::text[]`,
+    `SELECT * FROM (
+       SELECT c.id, c.status, EXISTS (SELECT 1 FROM freezes f WHERE f.case_id = c.id AND f.bank_id = $2 AND f.status = 'UNDER_REVIEW') AS review
+       FROM cases c WHERE c.run_pk = $1 AND c.banks @> ARRAY[$2]::text[]) c
+     WHERE review OR status <> 'closed'`, // a freeze under review doesn't count, also in a closed case
     [ctx.runPk, event.bank],
   );
   const title = `Checking the freeze again under ${documentId}`;

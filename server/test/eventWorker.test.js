@@ -46,7 +46,7 @@ test('a handler that fails is tried again, then given up without blocking', asyn
       tries += 1;
       throw new Error('call 01712345678');
     }
-  });   /*CHECK*/
+  });
   const { run_pk: runPk } = await send(message('R-2', 1, 'MSG-BAD'));
   await settled('R-2', 1);
   setMessageHandler(async () => {});
@@ -55,6 +55,17 @@ test('a handler that fails is tried again, then given up without blocking', asyn
   const { rows } = await query('SELECT kind, detail FROM failures WHERE run_pk = $1', [runPk]);
   assert.equal(rows[0].kind, 'event_failed');
   assert.ok(!rows[0].detail.includes('01712345678'));
+});
+
+test('a bank that is down for a while does not cost us a message', async () => {
+  let tries = 0;
+  setMessageHandler(async (event) => {
+    if (event.id === 'MSG-DOWN' && ++tries <= 3) throw Object.assign(new Error('down'), { group: 'busy' });
+  });
+  await send(message('R-2', 2, 'MSG-DOWN'));
+  await until(async () => (await statusOf('R-2', 2)) === 'done', 'the bank to come back');
+  setMessageHandler(async () => {});
+  assert.equal(tries, 4);
 });
 
 test('banks connect, and the token is not kept in the event', async () => {

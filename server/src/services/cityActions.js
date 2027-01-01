@@ -91,9 +91,21 @@ export async function replyToMessage(runPk, messageId, text) {
 // ---------- Wording for the timeline ----------
 const taka = (amount) => `${Number(amount).toLocaleString('en-US')} taka`;
 
+const ASKED_FOR = {
+  TRANSACTION_ID: "the transfer's id",
+  AMOUNT_AND_TIME: 'the amount and the time',
+  RECIPIENT: 'who the money went to',
+  PAYMENT_PROOF: 'proof of the payment',
+  ONE_TIME_CODE: 'the one-time code',
+  RECENT_ACTIVITY: 'what happened on the account recently',
+  POLICE_REPORT: 'the police report',
+  HOW_IT_HAPPENED: 'how it happened',
+  SOURCE_OF_MONEY: 'where the money came from',
+};
+
 const ACTION_TITLES = {
   WATCH_ACCOUNT: (a) => `Watch ${a.account_id} for ${a.minutes} minutes`,
-  ASK_CALLER: (a) => `Ask the caller for ${a.info}`,
+  ASK_CALLER: (a) => `Ask the caller for ${ASKED_FOR[a.info] ?? a.info}`,
   REQUEST_FREEZE: (a) => `Ask the bank to freeze ${taka(a.amount)} in ${a.account_id}`,
   CONFIRM_FREEZE: (a) => `Make freeze ${a.freeze_id} permanent`,
   RELEASE_FREEZE: (a) => `Release freeze ${a.freeze_id}`,
@@ -322,7 +334,7 @@ const RESULT_STEPS = {
   ESCALATE: (r) => ({ evidenceIds: r.evidence_id ? [r.evidence_id] : [] }),
   SEND_CODE: () => ({ detail: 'The code went to the phone registered on the account.' }),
   LIST_REQUESTS: (r) => ({ detail: `The banks received ${r.requests?.length ?? 0} freeze requests.` }),
-  WATCH_ACCOUNT: (r) => ({ detail: r.ends_at && `Watching until ${r.ends_at}.` }),
+  WATCH_ACCOUNT: (r) => ({ detail: r.ends_at && `Watching until ${r.ends_at.slice(11, 16)}.` }),
 };
 
 // A confirm or release that went out twice is refused the second time, although the first one worked.
