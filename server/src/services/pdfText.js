@@ -1,6 +1,7 @@
 // PDF reader, cheapest first: sha256 cache -> text layer (unpdf) -> Gemini light with the PDF inline.
 // PDF content is untrusted data and is never logged.
 import { createHash } from 'node:crypto';
+import { ocrPdf } from './ocr.js';
 import { extractText, getDocumentProxy } from 'unpdf';
 import { z } from 'zod';
 import { query } from '../db.js';
@@ -115,6 +116,23 @@ async function readTextLayer(data) {
   }
 }
 
+// Local OCR before any paid call. Accepted only when Tesseract is confident and the text is usable;
+// otherwise returns null and readPdf asks Gemini. OCR_LOCAL=off skips it (e.g. on a tiny instance).
+const OCR_MIN_CONFIDENCE = Number(process.env.OCR_MIN_CONFIDENCE) || 0.8;
+
+async function readWithTesseract(data, pages) {
+  if (process.env.OCR_LOCAL === 'off') return null;
+  try {
+    const ocr = await ocrPdf(data);
+    const quality = textQuality(ocr.text, ocr.pages || pages);
+    if (ocr.confidence < OCR_MIN_CONFIDENCE || !quality.ok) return null;
+    return { text: ocr.text, via: 'tesseract', confidence: ocr.confidence, language: detectLanguage(ocr.text) };
+  } catch (err) {
+    console.error('local OCR failed, falling back to Gemini:', err.message);
+    return null;
+  }
+}
+
 export async function readPdf(buffer, { runPk = null, caseId = null, purpose = 'caller' } = {}) {
   const data = Buffer.from(buffer);
   const sha256 = createHash('sha256').update(data).digest('hex');
@@ -139,6 +157,10 @@ export async function readPdf(buffer, { runPk = null, caseId = null, purpose = '
       language: detectLanguage(layer.text),
     };
   } else {
+    read = await readWithTesseract(data, layer.pages);
+  }
+
+  if (!read) {
     const { data: ocr, usage } = await generateJson({
       tier: 'light',
       system: OCR_SYSTEM,
