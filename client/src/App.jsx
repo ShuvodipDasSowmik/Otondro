@@ -6,6 +6,7 @@ import { RequireAdmin, RequireBank, SessionGate } from './features/auth/guards.j
 import AdminBanks from './pages/admin/AdminBanks.jsx'
 import AdminLogin from './pages/admin/AdminLogin.jsx'
 import * as adminLater from './pages/admin/later.jsx'
+import BankDocuments from './pages/bank/BankDocuments.jsx'
 import BankLogin from './pages/bank/BankLogin.jsx'
 import BankPending from './pages/bank/BankPending.jsx'
 import BankSignup from './pages/bank/BankSignup.jsx'
@@ -42,7 +43,7 @@ export default function App() {
         <Route path="cases/:caseId" element={<bankLater.CaseDetail />} />
         <Route path="freezes" element={<bankLater.Freezes />} />
         <Route path="notices" element={<bankLater.Notices />} />
-        <Route path="documents" element={<bankLater.Documents />} />
+        <Route path="documents" element={<BankDocuments />} />
         <Route path="corrections" element={<bankLater.Corrections />} />
         <Route path="settings" element={<bankLater.Settings />} />
       </Route>

@@ -56,7 +56,7 @@ Middleware for later bank routes: `requireAuth` → `requireRole('bank_officer')
 - `readPdf(buffer, { runPk?, caseId?, purpose })` → `{ text, fields: { transferRefs, accounts, amounts, dates }, via, confidence, pages, language, costUsd }` (`server/src/services/pdfText.js`)
 - `findRules({ bankId, action?, topic?, runPk? })` → `[RuleCard & { effective, docType, appliesToAll }]` in precedence order (`server/src/services/bankRules.js`)
 - `applyRuleChange(runPk, ruleChangeEvent)` → `{ documentId, withdrawn, freezesUnderReview }` (`bankRules.js`)
-- `generateJson({ tier, system, parts, schema, jsonSchema, stage, runPk?, caseId? })` → validated object, cost logged (`server/src/services/llm.js`)
+- `generateJson({ tier, system, parts, schema, jsonSchema, stage, runPk?, caseId? })` → `{ data, usage: { tokensIn, tokensOut, usd, model, latencyMs } }` (data zod-validated, cost logged; `server/src/services/llm.js`)
 - All city calls go through `cityClient.js`, which throttles to < 10 requests/second (the city answers `SLOW_DOWN` above that).
 
 ## Byte City event API (public, not under `/api`)

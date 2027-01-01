@@ -17,6 +17,13 @@ const schema = z.object({
   ADMIN_EMAIL: z.string().optional(),
   ADMIN_PASSWORD: z.string().optional(),
   ADMIN_NAME: z.string().default('Admin'),
+  // Gemini: optional so the server still boots without them; llm.js fails clearly when one is missing.
+  GEMINI_API_KEY: z.string().default(''),
+  GEMINI_API_KEY_BACKUP: z.string().default(''),
+  GEMINI_MODEL_LIGHT: z.string().default(''),
+  GEMINI_MODEL_MEDIUM: z.string().default(''),
+  GEMINI_MODEL_HEAVY: z.string().default(''),
+  GEMINI_PRICES_JSON: z.string().default(''), // {"<model id>": {"in": 0.1, "out": 0.4}}, USD per 1M tokens
 });
 
 // Empty values count as unset so defaults apply.
