@@ -357,3 +357,60 @@ test('live: the light judge reads a realistic case', { skip: !process.env.RUN_LI
   }));
   assert.ok(usage);
 });
+
+// ---------- Found while joining both halves ----------
+
+test('a closed case only confirms a freeze whose rule changed', async () => {
+  const freeze = { freezeId: 'FZ-1', accountId: 'BK-100', amount: 20_000, kind: 'PERMANENT', status: 'UNDER_REVIEW', basis: 'OLD', expiresAt: null };
+  const sheets = { BK: sheet({ confirm: [{ documentId: 'BK-2', evidence: ['TRACE'], maxTotal: null, quote: 'q' }] }) };
+  const plan = await run(caseFile({ closed: true, freezes: [freeze] }), { sheets });
+  assert.deepEqual(plan.actions.map((a) => a.key), ['confirm:FZ-1:BK-2']);
+  assert.equal(plan.close, null);
+});
+
+test('no money facts yet: wait, never reject', async () => {
+  const plan = await run(caseFile({ traced: false, stolenTotal: 0, stolenTransfers: [], holders: [] }));
+  assert.deepEqual([plan.decision.action, plan.close], ['WAIT', null]);
+});
+
+test('no final no while the caller is still answering', async () => {
+  const asked = [{ info: 'HOW_IT_HAPPENED', messageId: 'MSG-1', status: 'WAITING', since: NOW }];
+  assert.equal((await run(caseFile({ asked }), { verdict: 'NOT_THEFT' })).close, null);
+  const file = { ...releaseFile({}, 8_000), asked: [{ ...asked[0], info: 'SOURCE_OF_MONEY' }] };
+  const calls = [];
+  assert.equal((await run(file, { sheets: releaseSheets, verdict: 'KEEP', calls })).decision.action, 'WAIT');
+  assert.equal(calls.length, 0);
+});
+
+test('a payment to an honest shop is never frozen', async () => {
+  const shop = holder({ freezeLimit: 0, risk: { shop: 'yes' } });
+  const plan = await run(caseFile({ holders: [shop] }), { verdict: 'NOT_THEFT' });
+  assert.deepEqual([plan.close.outcome, plan.actions], ['REJECTED', []]);
+});
+
+test('no more than what other cases left', async () => {
+  const plan = await run(caseFile({ holders: [holder({ freezeLimit: 12_000 })] }));
+  assert.deepEqual(freezes(plan).map((a) => a.amount), [12_000]);
+});
+
+test('somebody who does not own the account hears no amounts (CN-02)', async () => {
+  const [owner] = caseFile().callers;
+  const son = { ...owner, messageId: 'MSG-2', accounts: ['BK-777'], ownsAccount: false };
+  const plan = await run(caseFile({ cashedOut: 20_000, holders: [holder({ stillHere: 0 })], callers: [owner, son] }));
+  assert.equal(plan.close.outcome, 'LOST');
+  assert.doesNotMatch(plan.close.messageToCaller, /20,000/);
+  assert.match(plan.close.reportToBank, /20,000/);
+});
+
+test('a release for somebody without the login starts with a code to the registered phone', async () => {
+  const base = releaseFile({}, 8_000);
+  const file = { ...base, callers: base.callers.map((c) => ({ ...c, accounts: ['BK-777'], ownsAccount: false })) };
+  const first = await run(file, { sheets: releaseSheets, verdict: 'RELEASE' });
+  assert.ok(types(first).includes('SEND_CODE'));
+  assert.ok(!types(first).includes('RELEASE_FREEZE'));
+  const sent = { ...file, actions: [action('code:BK-001:1', 'SEND_CODE', { account_id: 'BK-001' }, 'done')] };
+  const second = await run(sent, { sheets: releaseSheets, verdict: 'RELEASE' });
+  assert.ok(second.actions.some((a) => a.action.info === 'ONE_TIME_CODE'));
+  const changedSim = { ...file, releaseTarget: { ...file.releaseTarget, facts: { simChangedHoursAgo: 5 } } };
+  assert.ok(!types(await run(changedSim, { sheets: releaseSheets, verdict: 'RELEASE' })).includes('SEND_CODE'));
+});

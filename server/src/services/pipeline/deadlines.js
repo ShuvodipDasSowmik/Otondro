@@ -7,7 +7,7 @@ import { loadCase, toCaseFile } from './caseFile.js';
 import { advanceCase } from './orchestrator.js';
 import { forgetRecords, traceCase, watchHolders } from './traceMoney.js';
 
-const told = new Map(); // case -> deadlines that we already acted on
+const told = new Map(); // case -> what we already acted on
 
 async function checkCase(caseId) {
   const row = await loadCase(caseId);
@@ -19,10 +19,14 @@ async function checkCase(caseId) {
   else await traceCase(caseId);
 
   const known = told.get(caseId) ?? told.set(caseId, new Set()).get(caseId);
-  const passed = toCaseFile(row).deadlines.filter((d) => d.passed).map((d) => `${d.kind} ${d.at}`).filter((d) => !known.has(d));
-  if (trace && !passed.length) return;
+  const { deadlines, freezes } = toCaseFile(row);
+  const news = [
+    ...deadlines.filter((d) => d.passed).map((d) => `${d.kind} ${d.at}`),
+    ...freezes.filter((f) => f.status === 'ACTIVE').map((f) => `${f.freezeId} ACTIVE`), // no event says that it started
+  ].filter((item) => !known.has(item));
+  if (trace && !news.length) return;
   await advanceCase(caseId);
-  passed.forEach((d) => known.add(d)); // after it worked, so that a failure is tried again
+  news.forEach((item) => known.add(item)); // after it worked, so that a failure is tried again
 }
 
 export async function checkDeadlines({ id: runPk }) {

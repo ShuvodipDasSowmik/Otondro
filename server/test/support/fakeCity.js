@@ -11,6 +11,7 @@ export async function startFakeCity() {
     freezes: new Map(),
     accounts: new Map(), // id -> { account, transfers }. Empty: every account exists
     transfers: new Map(),
+    files: new Map(), // F-1 -> Buffer
     failNext: [], // { match, status, error, happens }: `happens` = the city did it, but we get an error
   };
   const posts = (type) => city.requests.filter((r) => r.method === 'POST' && r.body?.type === type);
@@ -68,6 +69,9 @@ export async function startFakeCity() {
     const path = req.url.split('?')[0];
     const key = req.headers['idempotency-key'];
     city.requests.push({ method: req.method, path: req.url, body, key, at: Date.now() });
+
+    const file = city.files.get(path.split('/files/')[1]);
+    if (file) return res.writeHead(200, { 'content-type': 'application/pdf' }).end(file);
 
     const index = city.failNext.findIndex((f) => f.match(req.method, path, body));
     const failure = index >= 0 ? city.failNext.splice(index, 1)[0] : null;

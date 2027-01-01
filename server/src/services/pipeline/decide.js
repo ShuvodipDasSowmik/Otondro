@@ -94,6 +94,9 @@ function askState(file, info) {
   return asked.length || actions.length ? 'over' : 'new';
 }
 
+// Nothing is lost by waiting for the caller's side before a final no.
+const storyIsComing = (file) => askState(file, 'HOW_IT_HAPPENED') === 'waiting';
+
 function ask(file, plan, info) {
   const state = askState(file, info);
   const messageId = askerOf(file)?.messageId;
@@ -150,6 +153,8 @@ function closeWith(file, plan, outcome, reason, frozen = []) {
       }))
     : [];
   const texts = renderTemplate(outcome, language, {
+    // One message goes to everybody in the case.
+    ownerOnly: file.callers.some((c) => !c.ownsAccount && (file.victim.accountId || c.reading.aboutSomeoneElse)),
     caseRef: file.cityCaseId ?? file.caseId,
     amountFrozen: Array.isArray(frozen) ? Math.min(sum(frozen), file.stolenTotal) : frozen,
     stolenTotal: file.stolenTotal,
@@ -406,7 +411,7 @@ function riskyHolder({ risk }) {
     (Array.isArray(risk.newPayers) ? risk.newPayers.length : risk.newPayers) >= 3,
     risk.movedOutWithinMinutes !== null && risk.movedOutWithinMinutes <= 60,
   ];
-  return risk.dealtBefore !== true && flags.filter(Boolean).length >= 2;
+  return risk.dealtBefore !== true && (risk.involvement === 'likely' || flags.filter(Boolean).length >= 2);
 }
 
 async function consult(file, plan, mode, action, amount, judge) {
@@ -488,6 +493,7 @@ async function theft(file, plan, sheets, judge) {
     const verdict = await consult(file, plan, 'theft', candidates.length ? 'FREEZE' : 'CONFIRM', amount, judge);
     if (verdict === 'NOT_THEFT') {
       if (pending.length) return finish(plan, 'WAIT', 'This does not look like theft; waiting for the open requests.');
+      if (storyIsComing(file)) return finish(plan, 'WAIT', 'This does not look like theft, but we hear the caller out first.');
       return closeWith(file, plan, 'REJECTED', 'The records and the story do not show a theft.');
     }
     const unsure = verdict === 'UNSURE';
@@ -516,12 +522,27 @@ async function theft(file, plan, sheets, judge) {
   // The caller paid a shop: nothing to freeze there, but is it a theft or a quarrel about a purchase?
   if (file.holders.some((h) => h.risk.shop === 'yes' && file.stolenTransfers.some((t) => t.to === h.accountId))) {
     const verdict = await consult(file, plan, 'theft', 'CLOSE', file.stolenTotal, judge);
+    if (storyIsComing(file)) return finish(plan, 'WAIT', 'The money went to a shop. We hear the caller out first.');
     if (verdict === 'NOT_THEFT') return closeWith(file, plan, 'REJECTED', 'This was a payment to a shop, not a theft.');
   }
   return closeTheft(file, plan, heldFreezes(file, false));
 }
 
 // ---------- Release request ----------
+
+// The code goes to the phone registered on the account. Only its owner can tell us what it says.
+function proveWithCode(file, plan, accountId) {
+  const sent = ofType(file, 'SEND_CODE').find((a) => a.request.account_id === accountId);
+  if (!sent) plan.actions.push({ key: `code:${accountId}:1`, action: { type: 'SEND_CODE', account_id: accountId } });
+  else if (isPending(sent)) plan.waiting = true;
+  else if (statusOf(sent) === 'done') ask(file, plan, 'ONE_TIME_CODE');
+}
+
+// A rule change after the case was closed: without a new confirmation the freeze would no longer count.
+function confirmAgain(file, plan, sheets) {
+  for (const freeze of file.freezes.filter((f) => f.status === 'UNDER_REVIEW')) confirmStep(file, plan, sheets, freeze);
+  return openPlan(plan, 'The case is closed.');
+}
 
 async function release(file, plan, sheets, judge) {
   const target = file.releaseTarget;
@@ -533,6 +554,8 @@ async function release(file, plan, sheets, judge) {
   }
   if (sent.some(isPending)) return finish(plan, 'WAIT', 'Waiting for the bank to lift the freeze.');
   if (sent.some(isRejected)) return closeWith(file, plan, 'RELEASE_REFUSED', 'The bank refused to lift the freeze.', target.amount);
+
+  if (askState(file, 'SOURCE_OF_MONEY') === 'waiting') return finish(plan, 'WAIT', 'Waiting to hear where the money came from.');
 
   const verdict = await consult(file, plan, 'release', 'RELEASE', target.amount, judge);
   if (verdict === 'KEEP') return closeWith(file, plan, 'RELEASE_REFUSED', 'The frozen money does not look like the caller\'s own.', target.amount);
@@ -566,6 +589,7 @@ async function release(file, plan, sheets, judge) {
   } else {
     if (!trusted) {
       plan.notes.push('The caller has not shown that the account is theirs.');
+      if (!simChanged) proveWithCode(file, plan, target.accountId);
       ask(file, plan, 'RECENT_ACTIVITY');
     }
     ask(file, plan, 'SOURCE_OF_MONEY');
@@ -603,6 +627,7 @@ const isDuplicate = (file) => Boolean(file.duplicateOf);
 export async function decide(caseFile, { sheets = {}, judge } = {}) {
   const plan = draft();
   plan.notes.push(...(caseFile.unsureAbout ?? []));
+  if (caseFile.closed) return confirmAgain(caseFile, plan, await withSheets(caseFile, sheets));
   if (isDuplicate(caseFile)) return closeWith(caseFile, plan, 'DUPLICATE', 'Another case already covers this theft.');
   if (caseFile.deadlines.some((d) => d.kind === 'RUN_ENDS' && d.passed)) return closeAtRunEnd(caseFile, plan);
 

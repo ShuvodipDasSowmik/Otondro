@@ -31,7 +31,8 @@ async function gatherFacts(event, run, reading, records, now) {
   if (!kind) return null;
 
   const isTheirs = !reading.aboutSomeoneElse;
-  const own = isTheirs ? accounts : [];
+  // Somebody may ask about a frozen account that is not in their login. Whether it is theirs is checked later.
+  const own = kind === 'RELEASE_REQUEST' ? [...new Set([...accounts, ...reading.accounts])] : isTheirs ? accounts : [];
   const input = { ...run, own, amounts: reading.amounts, records };
   const facts = kind === 'THEFT' ? await findTheft({ ...input, refs: reading.transferRefs }) : await findFrozen(input);
   const trace = toTrace(facts, records, now);

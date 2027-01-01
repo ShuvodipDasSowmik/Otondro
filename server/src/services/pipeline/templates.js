@@ -49,6 +49,13 @@ const OUTCOMES = {
   },
 };
 
+// CN-02: somebody who doesn't own the account hears only that the report arrived and what to do next.
+const NOT_THE_OWNER = {
+  en: () => 'We received your report and have looked into it. For privacy we can only share the details with the owner of the account. Please ask them to contact their bank with this reference.',
+  bn: () => 'আপনার অভিযোগ আমরা পেয়েছি এবং যাচাই করেছি। গোপনীয়তার কারণে বিস্তারিত শুধু অ্যাকাউন্টের মালিককে জানানো যায়। তাঁকে এই রেফারেন্স নিয়ে তাঁর ব্যাংকে যোগাযোগ করতে বলুন।',
+  line: () => 'বিস্তারিত শুধু অ্যাকাউন্টের মালিককে জানানো যায়।',
+};
+
 const FALLBACK = {
   en: () => 'We have finished looking into your report. Your bank will tell you more.',
   bn: () => 'আপনার অভিযোগ দেখা শেষ হয়েছে। বিস্তারিত আপনার ব্যাংক জানাবে।',
@@ -101,7 +108,7 @@ function report(outcome, values) {
 
 /** @returns {{messageToCaller: string, reportToBank: string}} texts for one outcome. */
 export function renderTemplate(outcome, language, values = {}) {
-  const text = OUTCOMES[outcome] ?? FALLBACK;
+  const text = values.ownerOnly ? NOT_THE_OWNER : OUTCOMES[outcome] ?? FALLBACK;
   const v = parts(values);
   const bangla = isBangla(language);
   const lines = [bangla ? text.bn(v) : text.en(v)];

@@ -383,8 +383,10 @@ export async function onRuleChange(event, ctx) {
   const { documentId } = await applyRuleChange(ctx.runPk, event);
   clearRuleSheets(event.bank);
   const { rows } = await query(
-    `SELECT c.id, EXISTS (SELECT 1 FROM freezes f WHERE f.case_id = c.id AND f.bank_id = $2 AND f.status = 'UNDER_REVIEW') AS review
-     FROM cases c WHERE c.run_pk = $1 AND c.status <> 'closed' AND c.banks @> ARRAY[$2]::text[]`,
+    `SELECT * FROM (
+       SELECT c.id, c.status, EXISTS (SELECT 1 FROM freezes f WHERE f.case_id = c.id AND f.bank_id = $2 AND f.status = 'UNDER_REVIEW') AS review
+       FROM cases c WHERE c.run_pk = $1 AND c.banks @> ARRAY[$2]::text[]) c
+     WHERE review OR status <> 'closed'`, // a freeze under review doesn't count, also in a closed case
     [ctx.runPk, event.bank],
   );
   const title = `Checking the freeze again under ${documentId}`;

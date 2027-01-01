@@ -42,8 +42,13 @@ async function recordProblem(caseId, runPk, err) {
 /** Not re-entrant: never await it from inside a step of the same case. */
 export function advanceCase(caseId, { trigger } = {}) {
   return coalesce(caseId, async () => {
-    const { rows } = await query('SELECT run_pk, status FROM cases WHERE id = $1', [caseId]);
-    if (!rows[0] || rows[0].status === 'closed') return;
+    const { rows } = await query(
+      `SELECT run_pk, status, EXISTS (SELECT 1 FROM freezes f WHERE f.case_id = c.id AND f.status = 'UNDER_REVIEW') AS review
+       FROM cases c WHERE id = $1`,
+      [caseId],
+    );
+    // The city takes actions in a closed case only while one of its freezes is under review.
+    if (!rows[0] || (rows[0].status === 'closed' && !rows[0].review)) return;
     try {
       await step(caseId);
     } catch (err) {

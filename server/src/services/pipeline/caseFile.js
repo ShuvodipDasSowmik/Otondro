@@ -78,7 +78,12 @@ function evidenceOf(row, trace) {
   const target = trace?.releaseTarget;
   if (target) add(target.traceRef, 'TRACE', { accountId: target.accountId });
   for (const accountId of trace?.checked ?? []) add(accountId, 'ACCOUNT_CHECK', { accountId });
-  for (const a of answersOf(row)) add(a.evidence_id, 'STATEMENT', { info: a.info, text: a.text ?? null });
+  // A one-time code proves something only if it is the one that the bank sent.
+  const codes = row.actions.filter((a) => a.type === 'SEND_CODE' && a.result?.code).map((a) => String(a.result.code));
+  for (const a of answersOf(row)) {
+    const isWrong = a.info === 'ONE_TIME_CODE' && !codes.some((code) => a.text?.includes(code));
+    add(a.evidence_id, 'STATEMENT', { info: isWrong ? 'OTHER_CODE' : a.info, text: a.text ?? null });
+  }
   for (const file of filesOf(row)) {
     const read = row.investigation?.files?.[file.id];
     const isReport = read && (file.info === 'POLICE_REPORT' || POLICE.test(read.text))
@@ -140,6 +145,7 @@ export function toCaseFile(row) {
     runPk: row.run_pk,
     runId: row.run_id,
     cityCaseId: row.city_case_id,
+    closed: row.status === 'closed',
     now,
     runEndsAt: row.ends_at,
     kind: row.kind ?? 'UNKNOWN',

@@ -98,7 +98,9 @@ function riskFacts({ account, transfers }, result, edges, now) {
   };
 }
 
-function releaseTarget({ freeze, payment }, answer) {
+const RECENT = 6;
+
+function releaseTarget({ freeze, payment }, answer, { account, transfers }) {
   const weighed = answer?.assessed?.[0];
   return {
     freezeId: freeze.freeze_id,
@@ -113,6 +115,9 @@ function releaseTarget({ freeze, payment }, answer) {
       memo: payment?.memo || null,
       paidAt: payment?.at ?? null,
       basis: freeze.basis,
+      simChangedHoursAgo: account.sim_changed ? Math.round((Date.parse(transfers[0]?.at) - Date.parse(account.sim_changed)) / HOUR_MS) : null,
+      // To compare with what somebody tells us who can't show by login that the account is theirs.
+      recentTransfers: transfers.slice(0, RECENT).map((t) => `${t.at.slice(0, 16)} ${t.dir} ${t.amount}${t.memo ? ` ${t.memo}` : ''}`),
     },
     kind: freeze.kind ?? null,
     status: freeze.status,
@@ -135,7 +140,7 @@ export function toTrace({ answer, frozen, reported = [] }, records, now) {
       connected: records.accounts.get(a.accountId)?.account.view === 'FULL',
       risk: riskFacts(records.accounts.get(a.accountId), a, edges, now),
     })),
-    releaseTarget: frozen ? releaseTarget(frozen, answer) : null,
+    releaseTarget: frozen ? releaseTarget(frozen, answer, records.accounts.get(frozen.freeze.account_id)) : null,
     // What the bank portal draws: every step of the stolen money.
     hops: edges.map(({ ref, from, to, stolenAmount, at }) => ({ ref, from, to, amount: stolenAmount, at })),
   };
@@ -163,6 +168,10 @@ function describe({ stolen, cashedOut, accounts, releaseTarget: target }) {
   ].filter(Boolean).join(' ');
 }
 
+// The thieves are moving the money on, and some of it can still be saved.
+const isOnTheMove = ({ accounts, cashedOut }) =>
+  accounts.some((a) => a.stolenLeft > 0) && (cashedOut > 0 || accounts.some((a) => a.trailEnds === 'MOVED_ON'));
+
 // Tells the timeline and the case list what the new trace says, if it says something new.
 export async function reportTrace(caseId, trace, before = null) {
   if (!trace) return;
@@ -176,7 +185,9 @@ export async function reportTrace(caseId, trace, before = null) {
       evidenceIds: trace.releaseTarget ? [trace.releaseTarget.traceRef].filter(Boolean) : trace.stolen.map((t) => t.ref),
       unsure: !trace.complete, data: { methodVersion: trace.methodVersion },
     }),
-    updateCase(caseId, { amountAtStake: amount || undefined, addBanks: unique(banks) }),
+    updateCase(caseId, {
+      amountAtStake: amount || undefined, addBanks: unique(banks), addFlags: isOnTheMove(trace) ? ['urgent'] : [],
+    }),
   ]);
 }
 

@@ -8,9 +8,9 @@ import { onEvent, startWorker, stopWorker, wake } from '../src/services/eventWor
 import { buildCaseFile } from '../src/services/pipeline/caseFile.js';
 import { checkDeadlines } from '../src/services/pipeline/deadlines.js';
 import { intakeMessage, onCallerUpdate, onInvestigationResult } from '../src/services/pipeline/intake.js';
-import { forgetRecords } from '../src/services/pipeline/traceMoney.js';
+import { forgetRecords, traceIfStale } from '../src/services/pipeline/traceMoney.js';
 import { startFakeCity } from './support/fakeCity.js';
-import { addAccount, aiCalls, at, casesOf, ml, pay, readings, startTown, stopTown } from './support/town.js';
+import { addAccount, aiCalls, at, casesOf, ml, pay, pdfOf, readings, startTown, stopTown } from './support/town.js';
 import { until } from './support/wait.js';
 
 const city = await startFakeCity();
@@ -250,4 +250,76 @@ test('a question without an answer has a deadline', async () => {
   };
   assert.deepEqual(await passedAt(25), []);
   assert.deepEqual(await passedAt(27), ['ANSWER']);
+});
+
+const pdf = (id) => ({ id, name: `${id}.pdf`, content_type: 'application/pdf', url: '' });
+const report = (amount, ref) => pdfOf([
+  'Dhanmondi Police Station. General Diary copy.', 'The complainant reports money taken by a caller who lied.', `Transaction ${ref}, amount ${amount} Tk.`,
+]);
+
+test('a police report counts only if it names the stolen payment with the right amount', async () => {
+  pay(city, 'TX-2400', 'BC-1', 'NB-3', 30000, 1);
+  city.files.set('F-71', report('30,000', 'TX-2400')).set('F-72', report('90,000', 'TX-2400'));
+  await writes('a', '30 hajar', { ref: 'TX-2400', attachments: [pdf('F-71'), pdf('F-72')] });
+  const [row] = await casesOf(runPk);
+  const files = await until(async () => {
+    const found = (await buildCaseFile(row.id)).evidence.filter((e) => e.id.startsWith('F-7') && e.text);
+    return found.length === 2 && found;
+  }, 'both files');
+  assert.deepEqual(files.map((f) => [f.id, f.kind]), [['F-71', 'POLICE_REPORT'], ['F-72', 'FILE']]);
+});
+
+test('a file left unread is read by the next check', async () => {
+  pay(city, 'TX-2500', 'BC-1', 'NB-3', 30000, 1);
+  await writes('a', '30 hajar', { ref: 'TX-2500' });
+  const [row] = await casesOf(runPk);
+  city.files.set('F-81', report('30,000', 'TX-2500'));
+  await query('UPDATE case_messages SET attachments = $2::jsonb WHERE case_id = $1', [row.id, JSON.stringify([pdf('F-81')])]);
+  await checkDeadlines({ id: runPk });
+  await until(async () => (await buildCaseFile(row.id)).evidence.some((e) => e.kind === 'POLICE_REPORT'), 'the file');
+});
+
+test('a theft reported again after a case that never found the payment is not a duplicate', async () => {
+  const text = 'ammur 42000 nai';
+  readings.set(text, { victimName: 'Salma Akter', aboutSomeoneElse: true });
+  await writes('son', text, { name: 'Rafi', accounts: ['DW-2'] });
+  await query(`UPDATE cases SET status = 'closed' WHERE run_pk = $1`, [runPk]);
+  pay(city, 'TX-2600', 'BC-1', 'NB-3', 42000, 1);
+  await writes('mother', '42 hajar taka nai', { ref: 'TX-2600' });
+  const [, second] = await casesOf(runPk);
+  assert.equal((await buildCaseFile(second.id)).duplicateOf, null);
+});
+
+test('a frozen account outside the login: seen, but not the caller\'s own, and a wrong code proves nothing', async () => {
+  city.accounts.get('BC-1').account.freezes = [{ freeze_id: 'FZ-8', account_id: 'BC-1', amount: 6000, kind: 'PERMANENT', basis: 'DOC', status: 'ACTIVE' }];
+  pay(city, 'TX-2700', 'OH-4', 'BC-1', 6000, -60);
+  readings.set('BC-1 er 6,000 taka charen', { intents: ['RELEASE'] });
+  await writes('a', 'BC-1 er 6,000 taka charen', { accounts: ['DW-2'] });
+  const [row] = await casesOf(runPk);
+  const file = await buildCaseFile(row.id);
+  assert.deepEqual([file.releaseTarget.freezeId, file.callers[0].ownsAccount], ['FZ-8', false]);
+  assert.deepEqual(file.freezes.map((f) => [f.freezeId, f.status]), [['FZ-8', 'ACTIVE']]);
+
+  const sent = await startAction(row.id, { type: 'SEND_CODE', account_id: 'BC-1' }, 'code:BC-1:1');
+  await send({ kind: 'ACTION_RESULT', action_id: sent.city_action_id, result: { phone: '01XXX-110234', code: '569847' } });
+  const says = (id, text) => send({ kind: 'CALLER_UPDATE', message_id: `${runId}-a`, info: 'ONE_TIME_CODE', evidence_id: id, text, attachments: [] });
+  await says('ST-1', 'code 111111');
+  await says('ST-2', 'code 569847');
+  const codes = (await buildCaseFile(row.id)).evidence.filter((e) => e.kind === 'STATEMENT').map((e) => [e.id, e.info]);
+  assert.deepEqual(codes, [['ST-1', 'OTHER_CODE'], ['ST-2', 'ONE_TIME_CODE']]);
+});
+
+test('what another case froze in a shared account leaves less for us', async () => {
+  pay(city, 'TX-2800', 'BC-1', 'NB-3', 30000, 1);
+  pay(city, 'TX-2801', 'DW-2', 'NB-3', 30000, 2);
+  await writes('a', '30 hajar', { ref: 'TX-2800' });
+  await writes('b', '30 hajar', { ref: 'TX-2801', name: 'Jamal Uddin', accounts: ['DW-2'] });
+  const [first, second] = await casesOf(runPk);
+  await startAction(first.id, { type: 'REQUEST_FREEZE', account_id: 'NB-3', amount: 30000, basis: 'DOC', evidence: [] }, 'freeze:NB-3:1');
+  const before = ml.requests.length;
+  await traceIfStale(second.id);
+  assert.deepEqual(ml.requests.slice(before).at(-1).holds.map((h) => [h.amount, h.sameTheft]), [[30000, false]]);
+  const again = ml.requests.length;
+  await traceIfStale(second.id);
+  assert.equal(ml.requests.length, again);
 });

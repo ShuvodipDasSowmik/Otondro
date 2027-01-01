@@ -18,6 +18,7 @@ export const Reading = z.object({
 
 export const CaseFile = z.object({
   caseId: z.string(), runPk: z.string(), runId: z.string(), cityCaseId: z.string().optional(),
+  closed: z.boolean().optional(),         // a closed case can only have its freezes confirmed again after a rule change
   now: z.string(), runEndsAt: z.string().nullable(),
   kind: z.enum(['THEFT', 'RELEASE_REQUEST', 'UNKNOWN']),
   duplicateOf: z.string().nullish(),      // a closed case about the same theft
