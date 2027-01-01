@@ -1,0 +1,28 @@
+# Secrets never go into the image
+**/.env
+**/.env.*
+!.env.example
+
+.git
+.claude
+**/node_modules
+**/dist
+**/*.log
+
+# Python environments and caches
+**/__pycache__
+**/*.py[cod]
+**/.venv
+**/venv
+**/.pytest_cache
+
+# Not needed at runtime
+docs
+design
+*.pdf
+*.jpg
+*.png
+server/test
+mlserver/tests
+mlserver/benchmark
+**/coverage
