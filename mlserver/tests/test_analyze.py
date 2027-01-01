@@ -134,6 +134,25 @@ def test_release_request_weighs_the_frozen_payment():
     assert bad["involvement"] == "likely"
 
 
+def test_facts_for_the_judge():
+    city, ref = theft()
+    city.accounts["BC-2"] |= {"opened": "2027-02-23", "sim_changed": at(-120).isoformat()}
+    result = city.call([ref])
+    facts = account(result, "BC-2")["facts"]
+    assert facts["accountAgeDays"] == 10 and facts["simChangedHoursAgo"] == 12
+    assert facts["movedOutWithinMinutes"] == 4 and facts["newPayers"] == 1 and facts["dealtBefore"] is False
+    assert account(result, "NB-3")["facts"]["movedOutWithinMinutes"] is None
+
+
+def test_facts_show_a_regular_salary():
+    city = City()
+    city.open("BC-1", own=10000, history=[16000, 16000, 16000], sender="BC-77")
+    ref = city.move("BC-88", "BC-1", 28000, 0)
+    facts = city.call(assess=[ref])["assessed"][0]["facts"]
+    assert [(r["amount"], r["payer"], r["months"]) for r in facts["regularIncome"]] == [(16000, "BC-77", 3)]
+    assert facts["dealtBefore"] is False
+
+
 def test_suggests_payments_the_caller_did_not_mention():
     city, ref = theft()
     for amount in (900, 1100, 1000):

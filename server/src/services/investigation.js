@@ -1,14 +1,11 @@
 // Follows stolen money with the ML service (mlserver): looks up what it asks for, and asks again until nothing is missing.
 import { z } from 'zod';
-import { config } from '../config.js';
 import { query } from '../db.js';
-import { HttpError } from '../middleware/errors.js';
 import { recordFailure, resolveFailures } from './caseRecords.js';
 import { getAccount, getAccountTransfers, getRun, getTransfer } from './cityClient.js';
 import { cityNow } from './cityClock.js';
+import { askMl } from './mlClient.js';
 
-const TIMEOUT_MS = 10_000;
-const TRIES = 2;
 const MAX_ROUNDS = 8;
 const MAX_ACCOUNTS = 80; // about 25 seconds of look-ups at the city's speed limit
 const COUNTING = ['REQUESTED', 'STARTING', 'ACTIVE', 'UNDER_REVIEW'];
@@ -24,23 +21,6 @@ const answerSchema = z.looseObject({
     involvement: z.enum(['likely', 'unclear', 'unlikely']),
   })),
 });
-
-async function analyze(body) {
-  for (let tries = 1; ; tries++) {
-    try {
-      const res = await fetch(`${config.ML_SERVER_URL}/analyze`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-      if (!res.ok) throw new Error(`status ${res.status}`);
-      return answerSchema.parse(await res.json());
-    } catch (err) {
-      if (tries === TRIES) throw new HttpError(503, `ML service: ${err.message}`, 'ML_UNAVAILABLE');
-    }
-  }
-}
 
 // Everything we have asked the banks to hold in this run, so the same money is never counted twice.
 async function loadHolds(runPk, caseId) {
@@ -96,7 +76,7 @@ export async function investigate({
         lookUp(needAccounts, (id) => readAccount(runId, id), accounts, notFound),
         lookUp(needTransfers, (ref) => getTransfer(runId, ref), transfers, notFound),
       ]);
-      const answer = await analyze({
+      const answer = await askMl('/analyze', answerSchema, {
         reported,
         assess,
         callerAccounts,

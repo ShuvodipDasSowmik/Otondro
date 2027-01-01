@@ -51,7 +51,7 @@ class City:
                    "view": "LIMITED" if info["limited"] else "FULL", "phone": "01XXX-555555"}
         if not info["limited"]:
             account |= {"balance": info["own"] + tonight, "freezes": info.get("freezes", []),
-                        "sim_changed": info.get("sim_changed")}
+                        "sim_changed": info.get("sim_changed"), "opened": info.get("opened")}
         return {"account": account, "transfers": transfers}
 
     def call(self, reported=(), look_up=None, minute=600, expect=200, **extra):

@@ -1,5 +1,5 @@
 """Request and response shapes of docs/api-contract.md. Fields we don't name, such as phone, are dropped."""
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -31,6 +31,7 @@ class Account(CityModel):
     view: Literal["FULL", "LIMITED"]
     monthly: list[Month] = []
     balance: int | None = None
+    opened: date | None = None
     sim_changed: datetime | None = None
     freezes: list[Freeze] = []
     own_freezes: list[Freeze] = []
@@ -43,6 +44,7 @@ class AccountTransfer(CityModel):
     amount: int = Field(gt=0)
     other_bank: str
     other: str | None = None
+    memo: str | None = None
     dealt_before: bool | None = None
 
 
@@ -90,7 +92,25 @@ class Factor(ApiModel):
     evidence_ids: list[str]
 
 
+class RegularIncome(ApiModel):
+    amount: int
+    payer: str
+    months: int
+    memo: str
+
+
+class Facts(ApiModel):
+    account_age_days: int | None
+    sim_changed_hours_ago: int | None
+    new_payers: int
+    moved_out_within_minutes: int | None
+    dealt_before: bool
+    memos: list[str]
+    regular_income: list[RegularIncome]
+
+
 class Judged(ApiModel):
+    facts: Facts
     involvement: Involvement
     factors_for: list[Factor]
     factors_against: list[Factor]
@@ -109,6 +129,7 @@ class TraceRange(ApiModel):
 
 class AccountResult(Judged):
     account_id: str
+    connected: bool
     bank_id: str | None
     received: int
     stolen_left: int

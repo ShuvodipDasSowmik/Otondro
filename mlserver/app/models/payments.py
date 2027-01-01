@@ -40,9 +40,9 @@ def _earlier_from_sender(data: AccountData, payment: Transfer) -> list[AccountTr
     return [t for t in data.transfers if t.dir == "IN" and t.at < payment.at and t.other == payment.source]
 
 
-def _knows_sender(data: AccountData, payment: Transfer, earlier: list[AccountTransfer]) -> bool:
-    if earlier:
-        return True
+def is_known_sender(data: AccountData, payment: Transfer) -> bool:
+    if payment.source == CASH:
+        return False
     shown = next((t for t in data.transfers if t.ref == payment.ref), None)
     if shown and shown.dealt_before is not None:
         return shown.dealt_before
@@ -63,10 +63,14 @@ def _regular_payments(payment: Transfer, earlier: list[AccountTransfer]) -> list
     return close if len(months) >= settings.REGULAR_MONTHS else []
 
 
+def is_suspicious(data: AccountData, payment: Transfer) -> bool:
+    return not is_known_sender(data, payment) and bool(_how_unusual(data, payment))
+
+
 def judge_payment(data: AccountData, payment: Transfer) -> Judgement:
     account = data.account
     earlier = _earlier_from_sender(data, payment)
-    known = payment.source != CASH and _knows_sender(data, payment, earlier)
+    known = is_known_sender(data, payment)
     unusual = _how_unusual(data, payment)
     regular = _regular_payments(payment, earlier)
     suspicious = not known and bool(unusual)
