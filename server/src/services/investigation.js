@@ -58,13 +58,17 @@ async function readAccount(runId, accountId) {
 
 // Returns the answer of POST /analyze, plus `notFound` (ids the city doesn't know) and `complete`
 // (false: the trail is longer than we followed).
-export async function investigate({ runPk, runId, caseId = null, callerAccounts, reported = [], assess = [] }) {
-  const accounts = new Map();
-  const transfers = new Map();
+// records: keep it and pass it again, and only what is new is looked up. Delete an account from it to read it again.
+export const newRecords = () => ({ accounts: new Map(), transfers: new Map() });
+
+export async function investigate({
+  runPk, runId, caseId = null, callerAccounts, reported = [], assess = [], records = newRecords(),
+}) {
+  const { accounts, transfers } = records;
   const notFound = new Set();
   const isNew = (found) => (id) => !found.has(id) && !notFound.has(id);
-  let needAccounts = callerAccounts;
-  let needTransfers = [...new Set([...reported, ...assess])];
+  let needAccounts = callerAccounts.filter(isNew(accounts));
+  let needTransfers = [...new Set([...reported, ...assess])].filter(isNew(transfers));
 
   try {
     for (let round = 1; ; round++) {

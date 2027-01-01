@@ -18,6 +18,8 @@ A quarrel over goods, a price or a late delivery is not theft. A payment that ma
 A claimed salary, tuition or rent must fit the amounts, payers and dates in the records.
 Officer corrections of similar cases are guidance: weigh them, and list in usedCorrections the ids you relied on.
 factorsFor and factorsAgainst support or oppose the first verdict of the mode (THEFT or RELEASE). Keep each under 15 words, at most 4 per list.
+unsureAbout: only open questions whose answer could change your verdict. Otherwise an empty list.
+mode "release" with ownsAccount false: RELEASE only if their RECENT_ACTIVITY answer fits recentTransfers.
 confidence is how sure you are of your verdict, from 0 to 1.`;
 
 const VERDICTS = { theft: ['THEFT', 'NOT_THEFT', 'UNSURE'], release: ['RELEASE', 'KEEP', 'UNSURE'] };

@@ -11,7 +11,9 @@ import { builtIn } from './runEvents.js';
 
 const MAX_AT_ONCE = 6;
 const MAX_ATTEMPTS = 3;
+const MAX_ATTEMPTS_OUTAGE = 60; // about 15 minutes: a bank or the AI that is down comes back, and a lost message does not
 const RETRY_WAIT_MS = 1000;
+const LONGEST_WAIT_MS = 15_000;
 const SWEEP_MS = 10_000;
 const STOP_WAIT_MS = 8000;
 
@@ -130,11 +132,13 @@ async function finishEvent(id, status, error = null) {
   retryAt.delete(id);
 }
 
+const isOutage = (err) => ['busy', 'unclear'].includes(err.group) || ['ML_UNAVAILABLE', 'LLM_FAILED'].includes(err.code);
+
 async function handleFailure(id, event, ctx, err) {
   const detail = maskText(`${event?.kind ?? 'event'}: ${err.code ?? err.name}: ${err.message}`);
   console.error(`event ${ctx?.runId ?? ''}#${event?.n ?? id} (try ${ctx?.attempt ?? 0}) ${detail}`);
-  if (!ctx || ctx.attempt < MAX_ATTEMPTS) {
-    const wait = RETRY_WAIT_MS * 2 ** ((ctx?.attempt ?? 1) - 1);
+  if (!ctx || ctx.attempt < (isOutage(err) ? MAX_ATTEMPTS_OUTAGE : MAX_ATTEMPTS)) {
+    const wait = Math.min(LONGEST_WAIT_MS, RETRY_WAIT_MS * 2 ** ((ctx?.attempt ?? 1) - 1));
     retryAt.set(id, Date.now() + wait);
     setTimeout(wake, wait + 10).unref();
     await query(`UPDATE events SET status = 'new', error = $2 WHERE id = $1 AND status = 'processing'`, [id, detail]);
