@@ -42,7 +42,7 @@ Error shape (all services): `{ "error": { "message": string, "code"?: string } }
 Middleware for later bank routes: `requireAuth` → `requireRole('bank_officer')` → `requireBankAccess` (403 unless `access = full`; sets `req.auth.bankId` from the DB row). Bank-scoped queries use only `req.auth.bankId`.
 
 ### Bank documents (module: bank rules, `docs/plans/M-bank-rules.md`)
-`DocumentSummary`: `{ "id": "BC-M03", "title", "issuer", "bankId": "BCB" | null, "appliesToAll": bool, "docType": "circular|manual|notice|other", "language": "en|bn|mixed", "issued", "effective", "replaces": string | null, "status": "current|replaced|withdrawn|off_topic|unprepared", "fraudRelated": bool | null, "topics": [string], "summary": string | null, "extractedVia": "text|pdf_text_layer|llm" | null, "ruleCount": int, "usedInDecisions": int }`
+`DocumentSummary`: `{ "id": "BC-M03", "title", "issuer", "bankId": "BCB" | null, "appliesToAll": bool, "docType": "circular|manual|notice|other", "language": "en|bn|mixed", "issued", "effective", "replaces": string | null, "status": "current|replaced|withdrawn|off_topic|unprepared", "fraudRelated": bool | null, "topics": [string], "summary": string | null, "extractedVia": "text|pdf_text_layer|tesseract|llm" | null, "ruleCount": int, "usedInDecisions": int }`
 `RuleCard`: `{ "id", "documentId", "topic", "action", "channel", "conditions": {}, "evidenceRequired": [string], "amountMax": int | null, "approvalAbove": int | null, "timeWindow": string | null, "quote", "summary" }`
 
 | Method | Path | Auth | Request | Response |
@@ -53,7 +53,7 @@ Middleware for later bank routes: `requireAuth` → `requireRole('bank_officer')
 | POST | `/api/admin/documents/sync` | admin | `{ "force"?: bool }` | `202 { "started": true }` (runs in the background; 409 `SYNC_RUNNING` if one is going) |
 
 ### Internal service interfaces (server only, used by the event engine)
-- `readPdf(buffer, { runPk?, caseId?, purpose })` → `{ text, fields: { transferRefs, accounts, amounts, dates }, via, confidence, pages, language, costUsd }` (`server/src/services/pdfText.js`)
+- `readPdf(buffer, { runPk?, caseId?, purpose })` → `{ text, fields: { transferRefs, accounts, amounts, dates }, via: "pdf_text_layer" | "tesseract" | "llm", confidence, pages, language, costUsd, cached }` (order: cache → text layer → Tesseract → Gemini; see README) (`server/src/services/pdfText.js`)
 - `findRules({ bankId, action?, topic?, runPk? })` → `[RuleCard & { effective, docType, appliesToAll }]` in precedence order (`server/src/services/bankRules.js`)
 - `applyRuleChange(runPk, ruleChangeEvent)` → `{ documentId, withdrawn, freezesUnderReview }` (`bankRules.js`)
 - `generateJson({ tier, system, parts, schema, jsonSchema, stage, runPk?, caseId? })` → `{ data, usage: { tokensIn, tokensOut, usd, model, latencyMs } }` (data zod-validated, cost logged; `server/src/services/llm.js`)
