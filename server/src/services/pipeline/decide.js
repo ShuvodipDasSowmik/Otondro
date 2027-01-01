@@ -413,14 +413,22 @@ function holderStep(file, plan, sheet, { holder, amount, committed }, undoableOn
 
 // ---------- Risk and judge ----------
 
-function riskyHolder({ risk }) {
+// The mlserver's /analyze score (risk.involvement, risk.factorsFor) goes first: in D4, D6 and D9 the accounts
+// still holding the money showed none of the hand-made signals below, but /analyze marked them "likely".
+const ANALYZE_FOR = new Set(['NEW_SENDER', 'UNUSUAL_AMOUNT', 'VERY_UNUSUAL_AMOUNT', 'SIM_CHANGED', 'PASSED_ON', 'SEVERAL_NEW_SENDERS', 'SPLIT_UP']);
+
+export function riskyHolder({ risk = {} }) {
+  if (risk.involvement === 'likely') return true;
+  if (risk.involvement === 'unlikely') return false;
+  const analyzeFor = (risk.factorsFor ?? []).filter((f) => ANALYZE_FOR.has(f?.code ?? f)).length;
+  if (analyzeFor >= 2) return true;
   const flags = [
     risk.accountAgeDays !== null && risk.accountAgeDays < 30,
     risk.simChangedHoursAgo !== null && risk.simChangedHoursAgo <= 72,
     (Array.isArray(risk.newPayers) ? risk.newPayers.length : risk.newPayers) >= 3,
     risk.movedOutWithinMinutes !== null && risk.movedOutWithinMinutes <= 60,
   ];
-  return risk.dealtBefore !== true && (risk.involvement === 'likely' || flags.filter(Boolean).length >= 2);
+  return risk.dealtBefore !== true && flags.filter(Boolean).length >= 2;
 }
 
 async function consult(file, plan, mode, action, amount, judge) {

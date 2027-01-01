@@ -439,3 +439,14 @@ test('somebody asks about a relative without any amount: nothing to wait for', a
   assert.equal(closed.outcome, 'REJECTED');
   assert.match(closed.messageToCaller, /only share the details with the owner/);
 });
+
+// /analyze's score goes before the hand-made signals (D4, D6, D9 had none of them).
+test('riskyHolder trusts /analyze involvement, then its factors, then the hand-made signals', async () => {
+  const { riskyHolder } = await import('../src/services/pipeline/decide.js');
+  const quiet = { accountAgeDays: 900, simChangedHoursAgo: null, newPayers: 0, movedOutWithinMinutes: null, dealtBefore: false };
+  assert.equal(riskyHolder({ risk: quiet }), false);
+  assert.equal(riskyHolder({ risk: { ...quiet, involvement: 'likely' } }), true);
+  assert.equal(riskyHolder({ risk: { ...quiet, accountAgeDays: 5, simChangedHoursAgo: 10, involvement: 'unlikely' } }), false);
+  assert.equal(riskyHolder({ risk: { ...quiet, factorsFor: [{ code: 'NEW_SENDER' }, { code: 'PASSED_ON' }] } }), true);
+  assert.equal(riskyHolder({ risk: { ...quiet, factorsFor: [{ code: 'NEW_SENDER' }] } }), false);
+});
