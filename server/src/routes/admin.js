@@ -5,9 +5,11 @@ import { HttpError } from '../middleware/errors.js';
 import { apiLimit } from '../middleware/rateLimit.js';
 import * as admin from '../services/admin.js';
 import { adminDocuments, startSync } from '../services/bankRules.js';
+import monitorRoutes from './adminMonitor.js';
 
 const router = Router();
 router.use(apiLimit, requireAuth, requireRole('admin'));
+router.use(monitorRoutes);
 
 const userId = (req) => {
   const parsed = z.uuid().safeParse(req.params.userId);
