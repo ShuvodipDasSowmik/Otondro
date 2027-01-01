@@ -24,7 +24,10 @@ Bank fraud officers and one operator, reading case after case for a whole shift.
 - A transfer label hangs just above its thread and the column gap is wider than the label, so the thread is seen running from card to card.
 
 ## Patterns
-- **Urgency first:** case list groups "Needs attention", "Being handled", "Closed"; freezes list temporary ones first.
+- **Urgency first:** case list groups "Needs attention" (urgent, unsure, or a temporary freeze), "Being handled", "Closed". Rows never reorder by last update. Freezes group "Temporary", "Held", "In progress", "Ended".
+- **Following a case:** a "Where this case stands" block (what happened, latest AI decision, money and freezes, doubts, what next) sits above the tabs and jumps into the timeline. Visited tabs stay mounted; tab, filters and sort live in the URL.
+- **Live updates:** new steps are marked and announced in a bar with "Show"; the page never scrolls on its own.
+- **Keys:** `j`/`k` and `/` on the case list, `[`/`]` between cases.
 - **Navigation:** grouped by job (casework, what decisions rest on, account; live, manage).
 - **Tables:** `DataTable` stacks into labelled rows on phones. `block` on a column keeps it full width; `stack={false}` keeps a scrolling table (needed when a header holds a control).
-- **Timeline:** actor and city time head each step; "Decisions and warnings" filters to turning points. Officer review controls go in the `reviewSlot(step)` prop of `Timeline`.
+- **Timeline:** actor and city time head each step; "Decisions and warnings" filters to turning points; routine steps are one quiet line and three or more watch hits in a row fold into one. Officer review controls go in the `reviewSlot(step)` prop of `Timeline`.

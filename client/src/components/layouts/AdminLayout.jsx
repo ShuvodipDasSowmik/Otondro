@@ -17,6 +17,7 @@ export default function AdminLayout() {
     { to: '/admin/costs', icon: 'coins', label: 'LLM cost' },
     { to: '/admin/reviews', icon: 'check', label: 'Decision reviews' },
     { to: '/admin/settings', icon: 'sliders', label: 'City connection' },
+    { to: '/admin/ml-preview', icon: 'layers', label: 'ML preview (sample)', group: 'Illustration only' },
   ]
 
   return (

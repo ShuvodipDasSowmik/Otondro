@@ -4,6 +4,7 @@ import EmptyState from '../../components/EmptyState.jsx'
 import Icon from '../../components/Icon.jsx'
 import { formatTaka, issuerName } from '../documents/format.js'
 import { cityTime } from './format.js'
+import { isEnded, isHeld } from './freezes.jsx'
 import { layoutTrail } from './moneyLayout.js'
 
 const W = 192
@@ -11,15 +12,22 @@ const H = 176
 const GAP_X = 144 // wider than a transfer label, so the thread shows on both sides of it
 const GAP_Y = 32
 const PAD = 20
-const gone = ['LAPSED', 'RELEASED', 'REJECTED']
 const tags = { BCB: 'bg-bank-bcb', DOEL: 'bg-bank-doel', NEON: 'bg-bank-neon', OHB: 'bg-bank-ohb', SKY: 'bg-bank-sky' }
 
 const accountName = (n) => (n.cash ? 'Cash' : n.id.startsWith('?') ? 'Account not visible' : n.id)
 const bankName = (n) => (n.cash ? 'Cashed out' : issuerName(n.bankId) ?? 'Unconnected bank')
 
+// The stamp says what is true now: the trail remembers a freeze that may since have ended or be temporary.
 function holding(node, freezes) {
-  const held = node.frozen ? freezes.filter((f) => f.accountId === node.id && !gone.includes(f.status)) : []
-  return { amount: held.reduce((sum, f) => sum + f.amount, 0), temporary: held.length > 0 && held.every((f) => f.kind === 'TEMPORARY') }
+  const all = node.frozen ? freezes.filter((f) => f.accountId === node.id) : []
+  const held = all.filter(isHeld)
+  const temporary = held.length > 0 && held.every((f) => f.kind === 'TEMPORARY')
+  return {
+    amount: held.reduce((sum, f) => sum + f.amount, 0),
+    temporary,
+    ends: temporary ? cityTime(held.map((f) => f.expiresCityAt).filter(Boolean).sort()[0]) : null,
+    over: all.length > 0 && all.every(isEnded),
+  }
 }
 
 function AccountCard({ node, freezes, bankId, className, style }) {
@@ -49,12 +57,13 @@ function AccountCard({ node, freezes, bankId, className, style }) {
       <p className="mt-1 text-xs text-ink-muted">{label}</p>
       <p className={cx('font-mono text-base font-medium tabular-nums', node.cash && 'text-danger')}>{formatTaka(amount)}</p>
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-        {node.frozen && (
-          <span className="inline-flex -rotate-2 items-center gap-1 rounded-control border-2 border-freeze px-1.5 font-display text-sm font-bold uppercase tracking-wide text-freeze">
-            <Icon name="lock" className="size-3" />Frozen
+        {node.frozen && !held.over && (
+          <span className={cx('inline-flex -rotate-2 items-center gap-1 rounded-control border-2 border-freeze px-1.5 font-display text-sm font-bold uppercase tracking-wide text-freeze', held.temporary && 'border-dashed')}>
+            <Icon name={held.temporary ? 'hourglass' : 'lock'} className="size-3" />{held.temporary ? 'Temporary' : 'Frozen'}
           </span>
         )}
-        {held.amount > 0 && <span className="font-mono tabular-nums text-freeze">{formatTaka(held.amount)}{held.temporary && ' temporary'}</span>}
+        {held.over && <span className="inline-flex items-center gap-1 font-medium text-ink-muted"><Icon name="unlock" className="size-3.5" />Freeze ended</span>}
+        {held.amount > 0 && <span className="font-mono tabular-nums text-freeze">{formatTaka(held.amount)}{held.ends && ` · ends ${held.ends}`}</span>}
         {node.victim && <span className="text-ink-muted">Victim’s account</span>}
         {node.limited && <span className="font-medium text-warning">Limited view</span>}
         {node.otherCases > 0 && (

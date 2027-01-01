@@ -12,7 +12,7 @@ export default function Messages({ messages }) {
   return (
     <div className="space-y-6">
       {messages.map((m) => (
-        <div key={m.id} className="space-y-3">
+        <div key={m.id} id={`msg-${m.cityMessageId}`} tabIndex={-1} className="scroll-mt-20 space-y-3">
           <article className="rounded-card border border-rule bg-surface p-4 shadow-card">
             <p className="text-sm text-ink-muted break-words">
               {[

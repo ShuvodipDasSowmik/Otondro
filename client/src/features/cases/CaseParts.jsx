@@ -21,6 +21,19 @@ export function DecisionStamp({ item }) {
   )
 }
 
+const flagPills = {
+  urgent: ['bg-danger-tint text-danger', 'alert', 'Urgent'],
+  unsure: ['bg-warning-tint text-warning', 'help', 'Unsure'],
+  linked: ['bg-sunk text-ink', 'link', 'Linked'],
+}
+
+export function FlagPills({ flags = [] }) {
+  return flags.filter((f) => flagPills[f]).map((f) => {
+    const [tone, icon, label] = flagPills[f]
+    return <span key={f} className={cx(pillClass, tone)}><Icon name={icon} className="size-3.5" />{label}</span>
+  })
+}
+
 export function SourceCitation({ documentId }) {
   return (
     <Link to={`/bank/documents?doc=${encodeURIComponent(documentId)}`} className="inline-flex max-w-full items-center gap-1.5 h-7 px-2 rounded-control border border-rule-strong bg-paper text-xs hover:bg-sunk">
@@ -30,14 +43,19 @@ export function SourceCitation({ documentId }) {
   )
 }
 
-export function Evidence({ ids = [], documentId }) {
+/** onOpen(id) returns a handler when that evidence can be shown on the case, otherwise nothing. */
+export function Evidence({ ids = [], documentId, onOpen }) {
   if (!documentId && ids.length === 0) return null
   return (
     <div className="flex flex-wrap gap-2">
       {documentId && <SourceCitation documentId={documentId} />}
-      {ids.map((evidenceId) => (
-        <span key={evidenceId} className="inline-flex items-center min-h-7 px-2 rounded-control bg-sunk text-xs font-mono break-all">{evidenceId}</span>
-      ))}
+      {ids.map((evidenceId) => {
+        const open = onOpen?.(evidenceId)
+        const chip = 'inline-flex items-center min-h-7 px-2 rounded-control text-xs font-mono break-all'
+        return open
+          ? <button key={evidenceId} type="button" onClick={open} className={cx(chip, 'border border-rule-strong underline hover:bg-sunk')}>{evidenceId}</button>
+          : <span key={evidenceId} className={cx(chip, 'bg-sunk')}>{evidenceId}</span>
+      })}
     </div>
   )
 }

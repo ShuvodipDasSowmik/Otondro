@@ -1,7 +1,7 @@
 import { cx } from './cx.js'
 
-/** tabs: [{ id, label }] */
-export default function Tabs({ tabs, value, onChange, label }) {
+/** tabs: [{ id, label }]. With `id`, panels can name themselves `${id}-panel-${tab.id}` and point back at `${id}-tab-${tab.id}`. */
+export default function Tabs({ tabs, value, onChange, label, id }) {
   function onKeyDown(e) {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]
     if (!step) return
@@ -18,6 +18,8 @@ export default function Tabs({ tabs, value, onChange, label }) {
             key={t.id}
             type="button"
             role="tab"
+            id={id && `${id}-tab-${t.id}`}
+            aria-controls={id && `${id}-panel-${t.id}`}
             aria-selected={selected}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(t.id)}

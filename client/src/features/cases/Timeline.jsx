@@ -1,11 +1,10 @@
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { cx } from '../../components/cx.js'
 import Icon from '../../components/Icon.jsx'
 import { effects } from '../corrections/labels.js'
-import { humanize } from '../documents/format.js'
 import { AttachmentChip, Evidence, InjectionFlag, pillClass, UncertaintyNote } from './CaseParts.jsx'
-import { bnProps, cityTime } from './format.js'
+import { bnProps, cityTime, sinceOpened } from './format.js'
+import { groupSteps, injectionSnippets, isBlocked, isDecision, isKey, readable } from './steps.js'
 
 const actors = {
   event: ['Event', 'activity', 'bg-surface border border-rule-strong'],
@@ -16,9 +15,6 @@ const actors = {
   officer: ['Officer', 'user', 'bg-primary-tint text-primary'],
   system: ['System', 'server', 'bg-sunk'],
 }
-
-/** REQUEST_FREEZE -> Request freeze; ordinary sentences are left alone. */
-const readable = (text) => (text && /^[A-Z_]+$/.test(text) ? humanize(text) : text)
 
 function confidenceLevel(value) {
   if (value >= 0.8) return ['High', 'bg-primary-tint text-primary']
@@ -36,49 +32,56 @@ function Confidence({ value }) {
   )
 }
 
-function Factors({ items, icon, tone, label }) {
-  return items.map((text, i) => (
-    <li key={`${label}${i}`} className="flex gap-2">
-      <Icon name={icon} className={cx('size-4 mt-0.5', tone)} />
-      <span {...bnProps(text)}><span className="sr-only">{label}: </span>{text}</span>
-    </li>
-  ))
-}
-
-function WhyThisDecision({ step }) {
-  const { factorsFor = [], factorsAgainst = [] } = step.data
+function Factors({ heading, items, icon, tone }) {
+  if (items.length === 0) return null
   return (
-    <section className="rounded-card border border-rule bg-surface shadow-card">
-      <h3 className="flex items-center gap-2 px-4 pt-4 text-sm font-medium text-ai">
-        <Icon name="sparkle" />Why: {readable(step.title)}
-      </h3>
-      {step.detail && <p className="px-4 pt-2 text-sm leading-relaxed max-w-[62ch]" {...bnProps(step.detail)}>{step.detail}</p>}
-      {(step.documentId || step.evidenceIds?.length > 0) && (
-        <div className="px-4 pt-3"><Evidence ids={step.evidenceIds} documentId={step.documentId} /></div>
-      )}
-      {step.result && <p className="px-4 pt-3 text-sm text-ink-muted">{readable(step.result)}</p>}
-      <div className="mt-4 border-t border-rule px-4 py-3 text-sm">
-        {step.confidence != null && <Confidence value={step.confidence} />}
-        {factorsFor.length + factorsAgainst.length > 0 ? (
-          <ul className="mt-2 space-y-1 text-ink-muted">
-            <Factors items={factorsFor} icon="check" tone="text-success" label="For" />
-            <Factors items={factorsAgainst} icon="help" tone="text-warning" label="Against" />
-          </ul>
-        ) : (
-          <p className="mt-2 text-ink-muted">No factors were recorded.</p>
-        )}
-      </div>
-    </section>
+    <div>
+      <h4 className="font-medium">{heading}</h4>
+      <ul className="mt-1 space-y-1">
+        {items.map((text, i) => (
+          <li key={i} className="flex gap-2">
+            <Icon name={icon} className={cx('size-4 mt-0.5', tone)} />
+            <span {...bnProps(text)}>{text}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
-/** Text that tried to give the system orders, in whichever shape the step carries it. */
-function injectionSnippets({ data }) {
-  const found = data?.injection ?? data?.givesOrders
-  if (!found || found.flagged === false) return null
-  if (typeof found === 'string') return [found]
-  if (Array.isArray(found)) return found.length ? found : null
-  return found.snippets ?? data.snippets ?? []
+function WhyThisDecision({ step, onOpen }) {
+  const { factorsFor = [], factorsAgainst = [] } = step.data
+  return (
+    <section className="rounded-card border border-rule bg-surface shadow-card">
+      <div className="px-4 pt-4">
+        <h3 className="flex items-start gap-2 font-semibold text-ai">
+          <Icon name="sparkle" className="size-4 mt-1" /><span {...bnProps(step.title)}>{readable(step.title)}</span>
+        </h3>
+        {step.detail && <p className="mt-2 text-sm leading-relaxed max-w-[62ch]" {...bnProps(step.detail)}>{step.detail}</p>}
+        {step.confidence != null && <div className="mt-2"><Confidence value={step.confidence} /></div>}
+      </div>
+      {factorsFor.length + factorsAgainst.length > 0 ? (
+        <div className="mt-3 grid gap-3 px-4 text-sm sm:grid-cols-2">
+          <Factors heading="For" items={factorsFor} icon="check" tone="text-success" />
+          <Factors heading="Against or unsure" items={factorsAgainst} icon="help" tone="text-warning" />
+        </div>
+      ) : (
+        <p className="mt-3 px-4 text-sm text-ink-muted">No factors were recorded.</p>
+      )}
+      {(step.documentId || step.evidenceIds?.length > 0 || step.result) && (
+        <div className="mt-3 space-y-2 border-t border-rule px-4 py-3 text-sm">
+          {(step.documentId || step.evidenceIds?.length > 0) && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-ink-muted">Rests on</span>
+              <Evidence ids={step.evidenceIds} documentId={step.documentId} onOpen={onOpen} />
+            </div>
+          )}
+          {step.result && <p className="text-ink-muted">Result: {readable(step.result)}</p>}
+        </div>
+      )}
+      {(!step.documentId && !step.evidenceIds?.length && !step.result) && <div className="h-4" />}
+    </section>
+  )
 }
 
 function Correction({ value }) {
@@ -97,37 +100,66 @@ function Correction({ value }) {
   )
 }
 
-function CaseStep({ step, reviewSlot }) {
+const dot = 'absolute -start-3 top-0 inline-flex size-6 items-center justify-center rounded-pill'
+
+function StepTime({ step, opened }) {
+  const after = sinceOpened(step.cityAt, opened)
+  return (
+    <span className="font-mono tabular-nums text-ink-muted">
+      {cityTime(step.cityAt)}{after && <span className="text-xs"> · {after}</span>}
+    </span>
+  )
+}
+
+function CaseStep({ step, opened, fresh, reviewSlot, onOpen }) {
   const data = step.data ?? {}
-  const blocked = Boolean(data.blocked) || step.title.startsWith('AI proposed')
+  const blocked = isBlocked(step)
   const why = !blocked && (data.factorsFor || data.factorsAgainst)
   const snippets = injectionSnippets(step)
+  // A routine step is one quiet line, so the turning points stand out of the column.
+  const routine = !isKey(step)
   let [actor, icon, tone] = actors[step.actor] ?? actors.system
   if (blocked) [actor, icon, tone] = ['Guard', 'shield', 'bg-danger-tint text-danger']
   else if (step.actor === 'action' && /freeze/i.test(step.title)) [icon, tone] = ['lock', 'bg-freeze-tint text-freeze']
+  const evidence = (step.documentId || step.evidenceIds?.length > 0) && (
+    <div className="mt-2"><Evidence ids={step.evidenceIds} documentId={step.documentId} onOpen={onOpen} /></div>
+  )
 
   return (
-    <li className="ps-6 relative min-w-0 break-words">
-      <span className={cx('absolute -start-3 top-0 inline-flex size-6 items-center justify-center rounded-pill', tone)}>
-        <Icon name={icon} className="size-3.5" />
-      </span>
-      <p className="flex min-h-6 items-center gap-2 text-sm">
+    <li id={`step-${step.id}`} tabIndex={-1} className={cx('ps-6 relative min-w-0 break-words scroll-mt-24 rounded-control', fresh && 'bg-primary-tint/60')}>
+      <span className={cx(dot, tone)}><Icon name={icon} className="size-3.5" /></span>
+      <p className="flex min-h-6 flex-wrap items-center gap-x-2 text-sm">
         <span className="font-medium">{actor}</span>
-        <span className="font-mono tabular-nums text-ink-muted">{cityTime(step.cityAt)}</span>
+        <StepTime step={step} opened={opened} />
+        {fresh && <span className="text-xs font-medium text-primary">New</span>}
       </p>
       <div className="mt-1 space-y-2">
         {why ? (
-          <WhyThisDecision step={step} />
-        ) : (
-          <div className={cx(blocked && 'rounded-card border border-dashed border-danger/50 bg-danger-tint/50 p-3')}>
-            {blocked && <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-danger">Blocked proposal · not carried out</p>}
-            <p className="font-medium" {...bnProps(step.title)}>{readable(step.title)}</p>
-            {step.detail && !data.correction && <p className="mt-0.5 max-w-[62ch] text-sm text-ink-muted whitespace-pre-wrap" {...bnProps(step.detail)}>{step.detail}</p>}
-            {typeof data.blocked === 'string' && <p className="mt-1 text-sm text-danger">{data.blocked}</p>}
-            {step.result && <p className="mt-0.5 text-sm">Result: {readable(step.result)}</p>}
-            {(step.documentId || step.evidenceIds?.length > 0) && (
-              <div className="mt-2"><Evidence ids={step.evidenceIds} documentId={step.documentId} /></div>
+          <WhyThisDecision step={step} onOpen={onOpen} />
+        ) : blocked ? (
+          <div className="rounded-card border border-dashed border-danger/50 bg-danger-tint/50 p-3 text-sm">
+            <p className="text-xs font-semibold text-danger">Blocked proposal · not carried out</p>
+            {typeof data.action === 'string' && data.reason ? (
+              <>
+                <p className="mt-1 font-medium">AI proposed: {readable(data.action)}</p>
+                <p className="mt-0.5 max-w-[62ch]" {...bnProps(data.reason)}>Blocked because: {data.reason}</p>
+              </>
+            ) : (
+              <>
+                <p className="mt-1 font-medium" {...bnProps(step.title)}>{readable(step.title)}</p>
+                {step.detail && <p className="mt-0.5 max-w-[62ch] text-ink-muted whitespace-pre-wrap" {...bnProps(step.detail)}>{step.detail}</p>}
+                {typeof data.blocked === 'string' && <p className="mt-1 text-danger">{data.blocked}</p>}
+              </>
             )}
+            {step.result && <p className="mt-0.5">Result: {readable(step.result)}</p>}
+            {evidence}
+          </div>
+        ) : (
+          <div className={cx(routine && 'text-sm')}>
+            {!(data.correction && /correction/i.test(step.title)) && <p className={cx(!routine && 'font-medium')} {...bnProps(step.title)}>{readable(step.title)}</p>}
+            {step.detail && !data.correction && <p className="mt-0.5 max-w-[62ch] text-sm text-ink-muted whitespace-pre-wrap" {...bnProps(step.detail)}>{step.detail}</p>}
+            {step.result && <p className="mt-0.5 text-sm">Result: {readable(step.result)}</p>}
+            {evidence}
             {step.confidence != null && <div className="mt-2"><Confidence value={step.confidence} /></div>}
           </div>
         )}
@@ -142,31 +174,45 @@ function CaseStep({ step, reviewSlot }) {
   )
 }
 
-const isDecision = (step) => Boolean(step.data?.factorsFor || step.data?.factorsAgainst) && !step.data.blocked
-// What is left when an officer only wants the turning points.
-const isKey = (step) => isDecision(step) || step.unsure || step.data?.blocked || step.data?.correction || step.title.startsWith('AI proposed') || injectionSnippets(step)
+function WatchHits({ hits, opened, fresh, onOpen }) {
+  return (
+    <li className="relative ps-6">
+      <span className={cx(dot, actors.event[2])}><Icon name="activity" className="size-3.5" /></span>
+      <details className="text-sm">
+        <summary className="min-h-6 w-fit cursor-pointer rounded-control">
+          <span className="font-medium">{hits.length} transfers seen on watched accounts</span>{' '}
+          <span className="font-mono tabular-nums text-ink-muted">{cityTime(hits[0].cityAt)} to {cityTime(hits.at(-1).cityAt)}</span>
+        </summary>
+        <ol className="relative mt-3 space-y-4">
+          {hits.map((step) => <CaseStep key={step.id} step={step} opened={opened} fresh={fresh.has(step.id)} onOpen={onOpen} />)}
+        </ol>
+      </details>
+    </li>
+  )
+}
 
 /** reviewSlot(step): optional controls rendered under each AI decision. */
-export default function Timeline({ steps, open, reviewSlot }) {
-  const [keyOnly, setKeyOnly] = useState(false)
+export default function Timeline({ steps, opened, open, keyOnly, onKeyOnly, fresh, reviewSlot, onOpen }) {
   const keySteps = steps.filter(isKey)
-  const shown = keyOnly ? keySteps : steps
+  const shown = keyOnly ? keySteps : groupSteps(steps)
   return (
     <>
       {keySteps.length > 0 && keySteps.length < steps.length && (
-        <div role="group" aria-label="Which steps to show" className="mb-5 inline-flex gap-1 rounded-control bg-sunk p-1 text-sm">
+        <div role="group" aria-label="Which steps to show" className="mb-5 inline-flex flex-wrap gap-1 rounded-control bg-sunk p-1 text-sm">
           {[[false, `All steps ${steps.length}`], [true, `Decisions and warnings ${keySteps.length}`]].map(([value, label]) => (
-            <button key={label} type="button" aria-pressed={keyOnly === value} onClick={() => setKeyOnly(value)} className="rounded-control px-3 py-1 tabular-nums text-ink-muted aria-pressed:bg-surface aria-pressed:font-medium aria-pressed:text-ink aria-pressed:shadow-card">
+            <button key={label} type="button" aria-pressed={keyOnly === value} onClick={() => onKeyOnly(value)} className="rounded-control px-3 py-1 tabular-nums text-ink-muted aria-pressed:bg-surface aria-pressed:font-medium aria-pressed:text-ink aria-pressed:shadow-card">
               {label}
             </button>
           ))}
         </div>
       )}
-      <ol className="relative ms-3 border-s border-rule-strong space-y-6">
-        {shown.map((step) => <CaseStep key={step.id} step={step} reviewSlot={reviewSlot} />)}
+      <ol className="relative ms-3 border-s border-rule-strong space-y-5">
+        {shown.map((step) => (step.hits
+          ? <WatchHits key={step.id} hits={step.hits} opened={opened} fresh={fresh} onOpen={onOpen} />
+          : <CaseStep key={step.id} step={step} opened={opened} fresh={fresh.has(step.id)} reviewSlot={reviewSlot} onOpen={onOpen} />))}
         {open && (
           <li className="ps-6 relative">
-            <span className="absolute -start-3 top-0 inline-flex size-6 items-center justify-center rounded-pill bg-ai text-on-primary">
+            <span className={cx(dot, 'bg-ai text-on-primary')}>
               <Icon name="spinner" className="size-3.5 animate-spin" />
             </span>
             <p className="font-medium text-ai">Case still open</p>
