@@ -357,3 +357,14 @@ test('live: the light judge reads a realistic case', { skip: !process.env.RUN_LI
   }));
   assert.ok(usage);
 });
+
+// /analyze's score goes before the hand-made signals (D4, D6, D9 had none of them).
+test('riskyHolder trusts /analyze involvement, then its factors, then the hand-made signals', async () => {
+  const { riskyHolder } = await import('../src/services/pipeline/decide.js');
+  const quiet = { accountAgeDays: 900, simChangedHoursAgo: null, newPayers: 0, movedOutWithinMinutes: null, dealtBefore: false };
+  assert.equal(riskyHolder({ risk: quiet }), false);
+  assert.equal(riskyHolder({ risk: { ...quiet, involvement: 'likely' } }), true);
+  assert.equal(riskyHolder({ risk: { ...quiet, accountAgeDays: 5, simChangedHoursAgo: 10, involvement: 'unlikely' } }), false);
+  assert.equal(riskyHolder({ risk: { ...quiet, factorsFor: [{ code: 'NEW_SENDER' }, { code: 'PASSED_ON' }] } }), true);
+  assert.equal(riskyHolder({ risk: { ...quiet, factorsFor: [{ code: 'NEW_SENDER' }] } }), false);
+});

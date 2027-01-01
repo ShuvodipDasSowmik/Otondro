@@ -169,11 +169,12 @@ A customer writes. Part A reads the message, checks whether we already have this
   - `ownsAccount` only from the accounts in the event, never from the text.
   - Tests: the son's report joins his mother's case; two victims paying one account stay two linked cases; two reports at the same moment open one case.
 - [ ] **A4. Follow the money (F9)**, `traceMoney.js`: `traceCase(caseId)` → `cases.investigation`
+  - **(change) Use the mlserver's `POST /analyze` (merged in PR #4) instead of writing a tracer.** Loop: call it with the reported transfers and the caller's accounts → look up everything in `needAccounts` / `needTransfers` through `cityClient` → call again until both are empty (usually 2–4 calls). No LLM, no cost. Map the result into the CaseFile: `holders[].stillHere` ← `freezeLimit`, `holders[].risk` ← `{ involvement, shop, maybeHonest, trailEnds, factorsFor, factorsAgainst, unsureAbout }` plus the hand-made facts below; `stolenTotal` ← `theft.stillTraceable + cashedOut`; save `moneyMap` and `methodVersion` in `cases.investigation` (the portal's money map reads it, O2). Why: the ML teammate found that in D4, D6 and D9 the accounts still holding the money showed none of our hand-made signals, while `/analyze` marked them `likely`; `decide`'s risk rule now trusts `risk.involvement` first.
   - Start at the named transfer, or find it in the victim's account by amount and time. Look for more transfers of the same theft (a victim lost 60,000 but named one 20,000 transfer).
   - Follow outgoing money after the theft until the stolen amount is used up; skip small payments to people the account paid before; stop at `CASH`. Limits: 6 steps deep, 15 accounts.
   - `stillHere` = stolen arrived − stolen left, never more than the balance.
   - Code computes risk facts: account age, SIM change, new payers, how fast money left, `dealt_before`, memos.
-  - Watch each account still holding stolen money (≤ 30 minutes, then watch again). Unconnected banks show no next account: keep the last known one and say so. After `INSUFFICIENT_BALANCE`, trace that account again.
+  - Watch each account still holding stolen money (≤ 30 minutes, then watch again). **(change) Unconnected banks can still be followed:** looking up each transfer by its id (`getTransfer`) shows both sides, including Skyline's. Use transfer lookups where the account view is limited; only if no transfer id is known, keep the last known account and say so. After `INSUFFICIENT_BALANCE`, trace that account again.
   - Release requests: fill `releaseTarget`. Never save or log a phone number.
   - Tests: 85,000 splits into 50,000 + 35,000; an emptied account has `stillHere: 0`; 20,000 + 22,000 + 18,000 → `stolenTotal` 60,000.
 - [ ] **A5. Callers (F10)**, `callerAnswers.js`
@@ -220,6 +221,7 @@ Part B gets the page of facts, asks the AI "theft or not?", looks up what this b
   For tests only. The program reads the rules from the documents.
 - [ ] **B2. Decide (F11)**, `decide.js`: `decide(caseFile)` → `Plan`
   - Code handles clear steps: waiting for a result, nothing left to save, a duplicate.
+  - **(change)** Risk rule when the judge is unsure (`riskyHolder`): `/analyze`'s `involvement` first (`likely` → act, `unlikely` → don't), then two or more of its `factorsFor` codes, then the hand-made signals (new account, SIM change, ≥ 3 new payers, money left within an hour).
   - Judge: short fact sheet → **light** model → theft or not, confidence, reasons for and against, unsure about. Medium only if confidence < 0.75 or amount > 100,000.
   - **The AI judges the story; code picks the account and the amount.**
   - Verdict saved with a hash of its facts; same facts → no new AI call. Budget: above $0.02 per case, no more Medium calls, and the record says so. (0.75, 100,000, $0.02: starting values.)
@@ -305,7 +307,7 @@ If A is ready first, A takes F15 as well.
 - AI trials were small: 11 messages and 3 decisions.
 - No freeze accepted in a real run yet (12:30 goal).
 - Gemini rate limit unknown: check it in AI Studio before the first full run.
-- Money at a bank that isn't connected can't be followed further.
+- ~~Money at a bank that isn't connected can't be followed further.~~ **(change)** It can: transfer lookups by id show both sides (ML teammate's finding). What stays limited is the account view (balance, history) of an unconnected bank.
 
 ## Appendix: cost, latency and showcase rules (both halves)
 - **Cost:** code before AI; Light reads, Light judges first, Medium only when unsure or large; one structured call per step; templates for common replies; verdict cached by fact hash; $0.02 budget per case; every call in `llm_calls`.
