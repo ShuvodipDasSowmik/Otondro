@@ -55,7 +55,7 @@ export default function BankDocuments() {
           <div role="tabpanel" aria-label={filters.find((f) => f.id === filter).label} className="mt-4">
             {shown.length === 0
               ? <EmptyState icon="filter" title="No documents match this filter" />
-              : <DocumentList documents={shown} onOpen={(doc) => setParams({ doc })} />}
+              : <DocumentList resetKey={filter} documents={shown} onOpen={(doc) => setParams({ doc })} />}
           </div>
         </>
       ))}

@@ -40,10 +40,12 @@ function CaseCosts({ cases }) {
       ),
     },
     { key: 'calls', header: 'Calls', align: 'end', render: (c) => formatCount(c.calls) },
-    { key: 'tokens', header: 'Tokens in / out', align: 'end', render: (c) => <span className="font-mono whitespace-nowrap">{formatCount(c.tokensIn)} / {formatCount(c.tokensOut)}</span> },
+    { key: 'tokens', header: 'Tokens in / out', align: 'end', render: (c) => <span className="font-mono">{formatCount(c.tokensIn)} / {formatCount(c.tokensOut)}</span> },
     {
       key: 'usd',
       align: 'end',
+      label: 'Cost',
+      sortable: true,
       header: (
         <button type="button" onClick={() => setHighFirst((v) => !v)} className="inline-flex items-center gap-1 rounded-control font-medium hover:text-ink" aria-label={`Cost, sorted ${highFirst ? 'highest' : 'lowest'} first. Change order`}>
           Cost<Icon name="chev-d" className={`size-4 ${highFirst ? '' : 'rotate-180'}`} />
@@ -52,7 +54,7 @@ function CaseCosts({ cases }) {
       render: money,
     },
   ]
-  return <DataTable stack={false} className="mt-3" label="Cost per case" columns={columns} rows={rows} rowKey={(c) => c.caseId} />
+  return <DataTable className="mt-3" label="Cost per case" resetKey={String(highFirst)} columns={columns} rows={rows} rowKey={(c) => c.caseId} />
 }
 
 function Breakdown({ data }) {

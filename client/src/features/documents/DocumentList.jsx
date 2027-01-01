@@ -1,3 +1,5 @@
+import Pager from '../../components/Pager.jsx'
+import { usePaged } from '../../hooks/usePaged.js'
 import Icon from '../../components/Icon.jsx'
 import { DocumentStatus, FraudMarker } from './DocumentBadges.jsx'
 import { formatDate, humanize, issuerName, languageName, plural } from './format.js'
@@ -16,10 +18,12 @@ function meta(d) {
   ].filter(Boolean).join(' · ')
 }
 
-export default function DocumentList({ documents, onOpen }) {
+export default function DocumentList({ documents, onOpen, resetKey }) {
+  const page = usePaged(documents, undefined, resetKey)
   return (
+    <>
     <ul className="divide-y divide-rule rounded-card border border-rule bg-surface shadow-card">
-      {documents.map((d) => (
+      {page.rows.map((d) => (
         <li key={d.id}>
           <button
             type="button"
@@ -40,5 +44,7 @@ export default function DocumentList({ documents, onOpen }) {
         </li>
       ))}
     </ul>
+    <Pager label="Documents" {...page.pager} />
+    </>
   )
 }

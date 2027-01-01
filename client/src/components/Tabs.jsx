@@ -10,7 +10,7 @@ export default function Tabs({ tabs, value, onChange, label, id }) {
     e.currentTarget.children[next].focus()
   }
   return (
-    <div role="tablist" aria-label={label} onKeyDown={onKeyDown} className="flex gap-1 border-b border-rule text-sm overflow-x-auto">
+    <div role="tablist" aria-label={label} onKeyDown={onKeyDown} className="flex gap-1 border-b border-rule text-sm flex-wrap">
       {tabs.map((t) => {
         const selected = t.id === value
         return (

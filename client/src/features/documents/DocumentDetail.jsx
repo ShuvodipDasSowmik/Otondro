@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import EmptyState from '../../components/EmptyState.jsx'
 import ErrorState from '../../components/ErrorState.jsx'
 import Skeleton from '../../components/Skeleton.jsx'
@@ -7,6 +7,22 @@ import { bankDocument } from '../../lib/api.js'
 import { DocumentStatus, FraudMarker } from './DocumentBadges.jsx'
 import { formatDate, humanize, issuerName, languageName, plural } from './format.js'
 import RuleCard from './RuleCard.jsx'
+
+// A long text opens shortened rather than in its own scroll box.
+function FullText({ body }) {
+  const [open, setOpen] = useState(false)
+  const long = body.length > 1500
+  return (
+    <div className="mt-2 rounded-card border border-rule bg-paper p-3 text-sm">
+      <p className="whitespace-pre-wrap break-words">{long && !open ? `${body.slice(0, 1200).trimEnd()}…` : body}</p>
+      {long && (
+        <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="mt-2 rounded-control font-medium text-primary underline hover:no-underline">
+          {open ? 'Show less' : 'Show more'}
+        </button>
+      )}
+    </div>
+  )
+}
 
 export default function DocumentDetail({ documentId }) {
   const load = useCallback(() => bankDocument(documentId), [documentId])
@@ -59,9 +75,7 @@ export default function DocumentDetail({ documentId }) {
 
       <h4 className="mt-6 font-semibold">Full text</h4>
       {doc.body ? (
-        <div tabIndex={0} role="region" aria-label="Full text" className="mt-2 max-h-96 overflow-y-auto rounded-card border border-rule bg-paper p-3 text-sm whitespace-pre-wrap">
-          {doc.body}
-        </div>
+        <FullText key={doc.id} body={doc.body} />
       ) : (
         <p className="mt-1 text-sm text-ink-muted">The text of this document hasn't been read yet.</p>
       )}
