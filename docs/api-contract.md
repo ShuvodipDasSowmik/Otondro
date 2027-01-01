@@ -11,6 +11,44 @@ Error shape (all services): `{ "error": { "message": string, "code"?: string } }
 |---|---|---|---|---|
 | GET | `/health` | none | `{ "status": "ok" }` | shared |
 
+### Auth model (M0, see `docs/plans/M0-foundation.md`)
+- Roles: `admin`, `bank_officer`. Cookies: `accessToken` (15 min), `refreshToken` (1 day, or 30 days with `remember`), httpOnly, `sameSite=lax`.
+- The client calls `POST /api/auth/refresh` once on a `401 TOKEN_INVALID | AUTH_REQUIRED`, then retries the request.
+- Error codes: `AUTH_REQUIRED` 401, `TOKEN_INVALID` 401, `INVALID_CREDENTIALS` 401, `ACCOUNT_LOCKED` 423, `ACCOUNT_EXISTS` 409, `VALIDATION` 400, `FORBIDDEN_ROLE` 403, `ACCESS_PENDING` 403, `ACCESS_REJECTED` 403, `BANK_SUSPENDED` 403, `NOT_FOUND` 404, `RATE_LIMITED` 429.
+
+`User` object (returned by every auth endpoint):
+```json
+{ "id": "uuid", "email": "nusrat@neonbank.example", "fullName": "Nusrat Jahan", "jobTitle": "Fraud officer",
+  "role": "admin | bank_officer", "status": "pending | approved | rejected",
+  "bank": { "id": "NEON", "name": "Neon Bank", "portalStatus": "none | pending | approved | suspended" } | null,
+  "access": "full | pending | rejected | suspended" }
+```
+`access` for an admin is always `full`. For an officer it follows the table in the M0 plan.
+
+| Method | Path | Auth | Request | Response |
+|---|---|---|---|---|
+| GET | `/api/banks` | public | none | `{ "banks": [{ "id", "name" }] }` (for the sign-up select) |
+| POST | `/api/auth/login` | public | `{ "email", "password", "remember"?: bool, "portal": "admin" \| "bank" }` | `200 { "user" }` + cookies. `portal` must match the role, else `401 INVALID_CREDENTIALS`. 5 failures → `423 ACCOUNT_LOCKED` for 10 min |
+| POST | `/api/auth/signup` | public | `{ "bankId", "fullName", "jobTitle"?, "email", "password" (min 10) }` | `201 { "user" }` (status `pending`) + cookies. Sets the bank's `portalStatus` to `pending` if it was `none` |
+| POST | `/api/auth/refresh` | refresh cookie | none | `200 { "user" }` + new cookies |
+| POST | `/api/auth/logout` | any | none | `200 { "ok": true }`, cookies cleared |
+| GET | `/api/auth/me` | signed in (any access) | none | `200 { "user" }` (BankPending polls this) |
+| GET | `/api/admin/banks` | admin | none | `{ "banks": [{ "id", "name", "portalStatus", "approvedAt", "suspendedAt", "officers": int, "casesThisRun": int, "requests": [{ "userId", "fullName", "email", "jobTitle", "requestedAt", "status" }] }] }` |
+| POST | `/api/admin/banks/:bankId/approve` | admin | none | `{ "bank" }`: sets `approved`, approves the bank's pending officers |
+| POST | `/api/admin/banks/:bankId/suspend` | admin | none | `{ "bank" }`: sets `suspended` (portal only; the AI keeps working) |
+| POST | `/api/admin/officers/:userId/approve` | admin | none | `{ "officer" }` |
+| POST | `/api/admin/officers/:userId/reject` | admin | none | `{ "officer" }` |
+
+Middleware for later bank routes: `requireAuth` → `requireRole('bank_officer')` → `requireBankAccess` (403 unless `access = full`; sets `req.auth.bankId` from the DB row). Bank-scoped queries use only `req.auth.bankId`.
+
+## Byte City event API (public, not under `/api`)
+
+| Method | Path | Auth | Request | Response |
+|---|---|---|---|---|
+| POST | `/events` | `Authorization: Bearer <CITY_KEY>` | any city event (`run_id`, `n`, `kind`, `at`, ...) — see `docs/city/openapi.json` webhook `event` | `200 { "ok": true }` within 5 s, always after the event is stored. Duplicate `(run, n)` → still `200`. Wrong/missing key → `401` |
+
+M0 stores the event (masked) and answers. `BANK_JOINED` is handled in M0 too: store the token, then call `POST {CITY_URL}/v1/runs/{run}/banks/{bank}/connect` with `{ "token" }` **after** replying. Other kinds stay `new` for the event-processing module.
+
 ## mlserver (Python): internal `ML_SERVER_URL` = `http://127.0.0.1:8000` (called by server only)
 
 | Method | Path | Request | Response | Owner |
