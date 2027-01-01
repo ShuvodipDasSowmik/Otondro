@@ -132,6 +132,15 @@ onEvent('MESSAGE', async (event, ctx) => { ... })   // register once, at startup
 - Theft: `reported: ['TX-...']`. Release request: `assess: ['TX-...']`, the frozen payment. No transfer known: leave both out and read `suggestions`.
 - Throws `HttpError` 503 `ML_UNAVAILABLE` when the ML service doesn't answer twice. The failure is recorded (`ml_error`).
 
+### The same, as a case file: `services/investigationFacts.js`
+`investigateCase({ runPk, runId, caseId, callerAccounts, reported, claimed, assess })` → `{ stolenTransfers, stolenTotal, holders, cashedOut, hops, releaseFacts, suggestions, notFound, complete, methodVersion }`
+- **For Part A:** `traceCase` can save this as `cases.investigation` as it is. `holders`, `stolenTransfers`, `stolenTotal` and `cashedOut` have the `CaseFile` shape. `hops` is what the portal's money trail reads.
+- `claimed`: the amounts from the caller's message. Payments the caller didn't name are added only if the total then fits a claimed amount (within 5%).
+- `holders[].risk` has every fact of the plan, plus `involvement`, `signsOfInvolvement`, `signsOfInnocence`, `unsureAbout`, `regularIncome` and `shop`. It goes to the judge as it is.
+- Honest shops where the thief only spent money are not in `holders`, so they can't be frozen. Wallets come first.
+- `releaseFacts`: `{ traceRef, accountId, facts }` for `releaseTarget`, when `assess` names the frozen payment.
+- **For Part B (please confirm):** `riskyHolder` counts account age, SIM change, new payers and money that left fast. At the first message most thieves' accounts in `D1` to `D12` show none of these. `risk.involvement === 'likely'` could count as well.
+
 ### Record: `services/caseRecords.js`
 | Function | Use |
 |---|---|
@@ -182,9 +191,10 @@ Response `200`:
     "freezeLimit": 50000, "traceRange": { "low": 46017, "high": 50000 }, "traceSure": true,
     "involvement": "likely | unclear | unlikely", "shop": "yes | uncertain | no", "maybeHonest": true,
     "trailEnds": "HELD | MOVED_ON | SHOP | NEEDS_LOOKUP",
+    "connected": true, "facts": { "accountAgeDays", "simChangedHoursAgo", "newPayers", "movedOutWithinMinutes", "dealtBefore", "memos", "regularIncome": [{ "amount", "payer", "months", "memo" }] },
     "factorsFor": [{ "code": "NEW_SENDER", "text": "...", "evidenceIds": ["TX-6048556"] }],
     "factorsAgainst": [], "unsureAbout": ["..."], "evidenceIds": ["TX-6048556"] }],
-  "assessed": [{ "ref", "accountId", "involvement", "factorsFor", "factorsAgainst", "unsureAbout" }],
+  "assessed": [{ "ref", "accountId", "facts", "involvement", "factorsFor", "factorsAgainst", "unsureAbout" }],
   "suggestions": [{ "ref", "accountId", "to", "amount", "at", "text" }],
   "moneyMap": { "nodes": [{ "id", "bankId", "stolenLeft" }], "edges": [{ "ref", "from", "to", "amount", "stolenAmount", "at" }] },
   "problems": [{ "code": "NOT_CALLERS_ACCOUNT", "ref", "text" }] }

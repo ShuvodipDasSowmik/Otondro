@@ -2,7 +2,7 @@
 
 # Returned with every answer, so an old decision can be explained with the limits of that day.
 # Change it whenever a limit or a rule changes.
-METHOD_VERSION = "1.2"
+METHOD_VERSION = "1.3"
 
 # How unusual an amount must be (modified z-score). 3.5 is the common textbook cut-off, not tuned by us.
 UNUSUAL_SCORE = 3.5
@@ -36,6 +36,9 @@ SIM_CHANGE_HOURS = 72  # City Notice 2, section 4
 # Where to look for payments that the caller didn't report.
 SUGGEST_MINUTES = 120
 SUGGEST_WITHOUT_REPORT_MINUTES = 24 * 60
+
+MAX_REGULAR_INCOMES = 3
+MAX_MEMO_LENGTH = 80
 
 # ---------- Does a message belong to a case? ----------
 # Evidence is added up in bits (Fellegi and Sunter, the standard method for matching records): how much more often a
