@@ -1,10 +1,9 @@
 // The page of facts that the decision is made from. Built from our database alone, so a restart changes nothing.
 import { query } from '../../db.js';
 import { addMinutes, cityNow } from '../cityClock.js';
-import { CaseFile, RENEW_BEFORE_MINUTES } from './types.js';
+import { ANSWER_WAIT, CaseFile, LATER_WAIT, RENEW_BEFORE_MINUTES } from './types.js';
 
 const ASK_TAKES = 5; // city minutes
-const ANSWER_WAIT = 6; // after asking, go on without the answer
 const BEFORE_RUN_ENDS = 4;
 const HOLDING = ['REQUESTED', 'STARTING', 'ACTIVE', 'UNDER_REVIEW'];
 const POLICE = /police|general diary|\bG\.?D\.?\b|পুলিশ|থানা|জিডি|সাধারণ ডায়েরি/i;
@@ -118,7 +117,8 @@ function freezesOf({ freezes, actions }, target) {
 
 function deadlinesOf({ ends_at: endsAt }, asked, freezes, now) {
   const all = [
-    ...asked.filter((a) => ['WAITING', 'LATER'].includes(a.status)).map((a) => ['ANSWER', addMinutes(a.since, ANSWER_WAIT)]),
+    ...asked.filter((a) => a.status === 'WAITING').map((a) => ['ANSWER', addMinutes(a.since, ANSWER_WAIT)]),
+    ...asked.filter((a) => a.status === 'LATER').map((a) => ['ANSWER', addMinutes(a.since, LATER_WAIT)]),
     ...freezes.filter((f) => f.kind === 'TEMPORARY' && f.status === 'ACTIVE' && f.expiresAt)
       .map((f) => ['FREEZE_ENDS', addMinutes(f.expiresAt, -RENEW_BEFORE_MINUTES)]),
     ...(endsAt ? [['RUN_ENDS', addMinutes(endsAt, -BEFORE_RUN_ENDS)]] : []),

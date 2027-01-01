@@ -68,17 +68,19 @@ function evidenceProblem(file, entry, request, account) {
 
 // ---------- Freezes ----------
 
-// Money already frozen or asked for, each request counted once.
+// Money already frozen or asked for, each request counted once. A temporary freeze and its renewal hold the same money.
 function heldMoney(file) {
+  const isRenewal = (account, amount) =>
+    file.freezes.some((f) => f.accountId === account && f.amount === amount && f.kind === 'TEMPORARY' && f.status === 'ACTIVE');
   const open = file.actions
-    .filter((a) => a.type === 'REQUEST_FREEZE' && OPEN.includes(a.status))
+    .filter((a) => a.type === 'REQUEST_FREEZE' && OPEN.includes(a.status) && !isRenewal(a.request.account_id, a.request.amount))
     .map((a) => ({ account: a.request.account_id, amount: a.request.amount, basis: a.request.basis }));
   const unmatched = [...open];
   const held = [...open];
   for (const f of file.freezes) {
     const item = { account: f.accountId, amount: f.amount, basis: f.basis, freeze: f };
     if (HELD.includes(f.status)) held.push(item);
-    else if (f.status === 'REQUESTED') {
+    else if (f.status === 'REQUESTED' && !isRenewal(f.accountId, f.amount)) {
       const i = unmatched.findIndex((o) => o.account === f.accountId && o.amount === f.amount);
       if (i >= 0) unmatched.splice(i, 1);
       else held.push(item);
@@ -200,6 +202,9 @@ function identityProblem(file, account) {
   return simChanged ? `the SIM changed in the last ${SIM_HOURS} hours, so a one-time code proves nothing` : null;
 }
 
+// A theft case holds only freezes that we asked for ourselves. Undoing our own mistake needs nobody's permission.
+const isOurs = (file) => file.kind === 'THEFT';
+
 function checkRelease(file, action, sheets) {
   const freeze = freezeOf(file, action.freeze_id);
   if (!freeze || !HELD.includes(freeze.status)) return 'there is no such freeze to release';
@@ -209,7 +214,7 @@ function checkRelease(file, action, sheets) {
   if (!entries.length) return `no document allows a release at ${bankId}`;
   const problems = entries.map((entry) => evidenceProblem(file, entry, action, freeze.accountId));
   if (!problems.includes(null)) return problems[0];
-  return identityProblem(file, freeze.accountId);
+  return isOurs(file) ? null : identityProblem(file, freeze.accountId);
 }
 
 const WELL_FORMED = {

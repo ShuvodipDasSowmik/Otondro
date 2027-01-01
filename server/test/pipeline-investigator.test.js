@@ -323,3 +323,27 @@ test('what another case froze in a shared account leaves less for us', async () 
   await traceIfStale(second.id);
   assert.equal(ml.requests.length, again);
 });
+
+test('a second message can name more stolen payments', async () => {
+  pay(city, 'TX-2500', 'BC-1', 'NB-3', 20000, 1);
+  pay(city, 'TX-2501', 'BC-1', 'OH-4', 40000, 2);
+  await writes('a', '20000 taka nai', { ref: 'TX-2500' });
+  await writes('b', 'mot 60000 taka: TX-2500 ar TX-2501', { ref: 'TX-2500' });
+  const [row, ...others] = await casesOf(runPk);
+  assert.equal(others.length, 0);
+  assert.equal((await buildCaseFile(row.id)).stolenTotal, 60000);
+});
+
+test('stopped while a message joined a case: its facts are not lost', async () => {
+  pay(city, 'TX-2600', 'BC-1', 'NB-3', 85000, 1);
+  const text = 'ammur 85000 taka churi hoise';
+  readings.set(text, { victimName: 'Salma Akter', aboutSomeoneElse: true });
+  await writes('son', text, { name: 'Rafi', accounts: ['DW-2'], bank: 'DOEL' });
+  const [{ id: caseId, investigation: before }] = await casesOf(runPk);
+  await writes('mother', '85 hajar taka nai', { ref: 'TX-2600' });
+  await query('UPDATE cases SET investigation = $2 WHERE id = $1', [caseId, before]); // the stop: linked, facts not saved
+  forgetRecords(caseId);
+  const { rows } = await query(`SELECT payload FROM events WHERE run_pk = $1 AND n = 2`, [runPk]);
+  await intakeMessage(rows[0].payload, { runPk, runId, caseId });
+  assert.equal((await buildCaseFile(caseId)).stolenTotal, 85000);
+});

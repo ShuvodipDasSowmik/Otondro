@@ -35,3 +35,10 @@ test('an amount that fits nothing is never guessed', () => {
   assert.deepEqual(none.refs, []);
   assert.ok(none.unsure);
 });
+test('a payment mentioned later counts only if the sum still fits', () => {
+  const rent = pay('TX-RENT', 3000);
+  const { refs, unsure } = chooseStolen({ named: [A, rent], sure: ['TX-A'], suggestions: [], amounts: [20000, 3000] });
+  assert.deepEqual(refs, ['TX-A']);
+  assert.match(unsure, /TX-RENT/);
+  assert.deepEqual(chooseStolen({ named: [A, B, C], sure: ['TX-A'], suggestions: [], amounts: [20000, 60000] }).refs, ['TX-A', 'TX-B', 'TX-C']);
+});

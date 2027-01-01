@@ -4,7 +4,7 @@ import { findSimilarCorrections } from './corrections.js';
 import { LIMITS, runJudge } from './judge.js';
 import { getRuleSheet } from './ruleSheet.js';
 import { renderTemplate } from './templates.js';
-import { Plan, RENEW_BEFORE_MINUTES, keys } from './types.js';
+import { Plan, RENEW_BEFORE_MINUTES, keys, ANSWER_WAIT, LATER_WAIT } from './types.js';
 
 const LIVE = ['REQUESTED', 'STARTING', 'ACTIVE', 'UNDER_REVIEW'];
 const MAX_RETRIES = 2;
@@ -78,17 +78,19 @@ const allProof = (file, holder) => proofOf(file, ['TRACE', 'ACCOUNT_CHECK', 'STA
 const askerOf = (file) =>
   file.callers.find((c) => file.victim.accountId && c.accounts.includes(file.victim.accountId)) ?? file.callers[0];
 
-const answerExpired = (file) => {
-  const waits = file.deadlines.filter((d) => d.kind === 'ANSWER');
-  return waits.length > 0 && waits.every((d) => d.passed);
-};
+const waitedFor = (file, { since }, minutes) => Date.parse(file.now) - Date.parse(since) >= minutes * 60_000;
+
+// A police report takes long and there is no other way to get one, so for that we wait until the run ends.
+function mayStillCome(file, asked) {
+  if (asked.status === 'LATER') return asked.info === 'POLICE_REPORT' || !waitedFor(file, asked, LATER_WAIT);
+  return asked.status === 'WAITING' && !waitedFor(file, asked, ANSWER_WAIT);
+}
 
 // 'new': ask it. 'waiting': an answer may still come. 'over': nothing more will come.
 function askState(file, info) {
   const asked = file.asked.filter((a) => a.info === info);
   const actions = ofType(file, 'ASK_CALLER').filter((a) => a.request.info === info);
-  if (asked.some((a) => a.status === 'LATER')) return 'waiting';
-  if (asked.some((a) => a.status === 'WAITING') || actions.some(isPending)) return answerExpired(file) ? 'over' : 'waiting';
+  if (asked.some((a) => mayStillCome(file, a)) || (!asked.length && actions.some(isPending))) return 'waiting';
   return asked.length || actions.length ? 'over' : 'new';
 }
 
@@ -181,10 +183,13 @@ function openPlan(plan, idleReason) {
 }
 
 // The freezes that hold money, counted honestly at the end: a temporary one does not survive the run.
-const heldFreezes = (file, permanentOnly) =>
-  file.freezes.filter(
-    (f) => LIVE.includes(f.status) && f.status !== 'REQUESTED' && (!permanentOnly || f.kind !== 'TEMPORARY'),
-  );
+// Neither does one under review, unless its confirmation is on its way.
+const heldFreezes = (file, atRunEnd) =>
+  file.freezes.filter((f) => {
+    if (!LIVE.includes(f.status) || f.status === 'REQUESTED') return false;
+    const confirming = ofType(file, 'CONFIRM_FREEZE').some((a) => isPending(a) && a.request.freeze_id === f.freezeId);
+    return !atRunEnd || confirming || (f.kind !== 'TEMPORARY' && f.status !== 'UNDER_REVIEW');
+  });
 
 const outcomeFor = (saved, stolen) => (saved <= 0 ? 'LOST' : saved >= stolen ? 'RECOVERED' : 'PARTIAL');
 
@@ -316,6 +321,7 @@ function blockOf(file, accountId) {
   if ([...freezes, ...escalations].some(isPending)) return 'pending';
   if (freezes.some((a) => a.reason === 'DUPLICATE_REQUEST')) return 'pending';
   if (escalations.some(isRejected)) return 'Approval was refused.';
+  if (file.freezes.some((f) => f.accountId === accountId && f.status === 'RELEASED')) return 'The bank lifted our freeze, so we do not ask again.';
   if (freezes.filter(isRejected).length > MAX_RETRIES) return 'The bank refused this freeze too often.';
   return null;
 }
@@ -444,13 +450,43 @@ async function consult(file, plan, mode, action, amount, judge) {
   plan.factorsFor = result.factorsFor;
   plan.factorsAgainst = result.factorsAgainst;
   plan.unsureAbout = [...result.unsureAbout];
-  return result.confidence < STRONG_VERDICT ? 'UNSURE' : result.verdict;
+  // Giving money back to a thief can't be undone, so that needs more than an ordinary no.
+  const undoes = result.verdict === 'NOT_THEFT' && file.freezes.some((f) => f.status === 'ACTIVE');
+  return result.confidence < (undoes ? LIMITS.confidence : STRONG_VERDICT) ? 'UNSURE' : result.verdict;
 }
 
 // ---------- Theft ----------
 
+// Asked again before it ends, so the same money has two requests for a while.
+const isRenewal = (file, accountId, amount) =>
+  file.freezes.some((f) => f.accountId === accountId && f.amount === amount && f.status === 'ACTIVE' && isTemporary(f));
+
+// Not a theft after all: what we froze belongs to somebody innocent, so it goes back before the case closes.
+function undoFreezes(file, plan, sheets) {
+  for (const freeze of file.freezes.filter((f) => f.status === 'ACTIVE' && f.freezeId)) {
+    const sent = ofType(file, 'RELEASE_FREEZE').filter((a) => a.request.freeze_id === freeze.freezeId);
+    if (sent.some(isPending)) plan.waiting = true;
+    if (sent.some((a) => !isRejected(a))) continue;
+    const holder = holderOf(file, freeze.accountId);
+    const entry = (sheets[holder.bankId]?.release ?? []).find((e) => !proofOf(file, e.evidence, holder).missing.length);
+    if (sent.length || !entry) {
+      plan.notes.push(`We could not lift our freeze on ${freeze.accountId}. An officer has to look at it.`);
+      continue;
+    }
+    const evidence = allProof(file, holder);
+    cite(plan, entry.documentId, evidence);
+    plan.actions.push({
+      key: keys.release(freeze.freezeId),
+      action: { type: 'RELEASE_FREEZE', freeze_id: freeze.freezeId, evidence, reason: 'The caller\'s own account shows that this was not a theft.' },
+    });
+  }
+  if (plan.actions.some((a) => a.action.type === 'RELEASE_FREEZE')) return finish(plan, 'RELEASE', 'This is not a theft after all, so we lift our own freeze.');
+  if (plan.waiting) return finish(plan, 'WAIT', 'Waiting for the bank to lift our freeze.');
+  return closeWith(file, plan, 'REJECTED', 'The records and the story do not show a theft.');
+}
+
 async function theft(file, plan, sheets, judge) {
-  const live = file.freezes.filter((f) => LIVE.includes(f.status));
+  const live = file.freezes.filter((f) => LIVE.includes(f.status) && !(f.status === 'REQUESTED' && isRenewal(file, f.accountId, f.amount)));
   const pending = file.actions.filter((a) => isPending(a) && ['REQUEST_FREEZE', 'CONFIRM_FREEZE', 'ESCALATE'].includes(a.type));
   const waitingAnswer = file.asked.some((a) => ['WAITING', 'LATER'].includes(a.status) && askState(file, a.info) === 'waiting');
 
@@ -470,10 +506,12 @@ async function theft(file, plan, sheets, judge) {
     return closeWith(file, plan, 'REJECTED', 'The bank records show no stolen transfer.');
   }
 
+  if (ofType(file, 'RELEASE_FREEZE').length) return undoFreezes(file, plan, sheets); // decided before, stays decided
+
   // Committed = live freezes, plus requests on their way that have no freeze row yet.
   const committed = new Map();
   for (const f of live) committed.set(f.accountId, (committed.get(f.accountId) ?? 0) + f.amount);
-  for (const a of pending.filter((p) => p.type === 'REQUEST_FREEZE')) {
+  for (const a of pending.filter((p) => p.type === 'REQUEST_FREEZE' && !isRenewal(file, p.request.account_id, p.request.amount))) {
     const id = a.request.account_id;
     if (!live.some((f) => f.accountId === id && f.status === 'REQUESTED')) {
       committed.set(id, (committed.get(id) ?? 0) + a.request.amount);
@@ -512,7 +550,7 @@ async function theft(file, plan, sheets, judge) {
     if (verdict === 'NOT_THEFT') {
       if (pending.length) return finish(plan, 'WAIT', 'This does not look like theft; waiting for the open requests.');
       if (storyIsComing(file)) return finish(plan, 'WAIT', 'This does not look like theft, but we hear the caller out first.');
-      return closeWith(file, plan, 'REJECTED', 'The records and the story do not show a theft.');
+      return undoFreezes(file, plan, sheets);
     }
     const unsure = verdict === 'UNSURE';
     for (const candidate of candidates) {
@@ -537,6 +575,11 @@ async function theft(file, plan, sheets, judge) {
   }
   if (!file.holders.length && !file.cashedOut) return finish(plan, 'WAIT', 'The money is still being traced.');
   if (review.length) return finish(plan, 'WAIT', 'A freeze is under review and needs more proof.');
+  // We froze on the first message. The caller's story can still show that nobody stole anything.
+  if (live.length || file.freezes.some((f) => f.status === 'RELEASED')) {
+    if (storyIsComing(file)) return finish(plan, 'WAIT', 'The money is held. We hear the caller out before we close.');
+    if ((await consult(file, plan, 'theft', 'CLOSE', file.stolenTotal, judge)) === 'NOT_THEFT') return undoFreezes(file, plan, sheets);
+  }
   // The caller paid a shop: nothing to freeze there, but is it a theft or a quarrel about a purchase?
   if (file.holders.some((h) => h.risk.shop === 'yes' && file.stolenTransfers.some((t) => t.to === h.accountId))) {
     const verdict = await consult(file, plan, 'theft', 'CLOSE', file.stolenTotal, judge);

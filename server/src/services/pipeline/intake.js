@@ -82,7 +82,7 @@ export async function intakeMessage(event, ctx) {
       data: { intents: reading.intents, givesOrders: reading.givesOrders, duplicateOf },
     }),
     // A case that exists is traced again with what we learned. A new one was traced a moment ago.
-    joined ? traceCase(caseId) : reportTrace(caseId, trace).then(() => watchHolders(caseId, trace, now)),
+    joined ? traceCase(caseId, { claims: { refs: facts.investigation.reported, amounts: reading.amounts } }) : reportTrace(caseId, trace).then(() => watchHolders(caseId, trace, now)),
   ]);
   await linkSharedAccounts(caseId);
   if (event.attachments.length) startReadingFiles(caseId);

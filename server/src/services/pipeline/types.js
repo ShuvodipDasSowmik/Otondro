@@ -73,6 +73,10 @@ export const Plan = z.object({
 // seen a bank end a freeze after 20 minutes that its own document gives 30.
 export const RENEW_BEFORE_MINUTES = 20;
 
+// City minutes after a question until we go on without the answer. 'Later' answers get more time.
+export const ANSWER_WAIT = 6;
+export const LATER_WAIT = 15;
+
 // Action keys: the same key never acts twice within a run (actions.idempotency_key).
 export const keys = {
   watch: (account, n) => `watch:${account}:${n}`,

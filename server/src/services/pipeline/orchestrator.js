@@ -39,6 +39,9 @@ async function recordProblem(caseId, runPk, err) {
   }
 }
 
+const failing = new Set(); // cases whose last step failed
+export const needsRetry = (caseId) => failing.has(caseId);
+
 /** Not re-entrant: never await it from inside a step of the same case. */
 export function advanceCase(caseId, { trigger } = {}) {
   return coalesce(caseId, async () => {
@@ -51,7 +54,9 @@ export function advanceCase(caseId, { trigger } = {}) {
     if (!rows[0] || (rows[0].status === 'closed' && !rows[0].review)) return;
     try {
       await step(caseId);
+      failing.delete(caseId);
     } catch (err) {
+      failing.add(caseId);
       console.error(`case ${caseId} (${trigger ?? 'event'}): ${err.message}`);
       await recordProblem(caseId, rows[0].run_pk, err);
       throw err; // the worker retries

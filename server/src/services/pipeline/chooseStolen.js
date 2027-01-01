@@ -21,8 +21,9 @@ function groupWithSum(payments, target) {
 }
 
 // named: payments the caller named ({ ref, amount, at }). suggestions: unusual payments that left the same accounts.
+// sure: ids that were counted as stolen before. People also mention payments that have nothing to do with the theft.
 // Returns { refs, unsure }: unsure says in words what we could not settle, or is null.
-export function chooseStolen({ named, suggestions, amounts }) {
+export function chooseStolen({ named, suggestions, amounts, sure = [] }) {
   const total = sum(named);
   const others = suggestions.filter((s) => !named.some((n) => n.ref === s.ref));
 
@@ -31,6 +32,12 @@ export function chooseStolen({ named, suggestions, amounts }) {
     for (const amount of amounts.filter((a) => a > total)) {
       const rest = groupWithSum(others, amount - total);
       if (rest) return { refs: refsOf([...named, ...rest]), unsure: null };
+    }
+    const before = named.filter((n) => sure.includes(n.ref));
+    const fitted = amounts.some((amount) => fits(sum(before), amount));
+    if (before.length && before.length < named.length && amounts.length && (fitted || total > Math.max(...amounts))) {
+      const extra = refsOf(named.filter((n) => !before.includes(n)));
+      return { refs: refsOf(before), unsure: `The caller also named ${extra.join(', ')}, which does not fit the amount they lost.` };
     }
     if (amounts.length) {
       return {

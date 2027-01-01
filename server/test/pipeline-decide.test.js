@@ -450,3 +450,66 @@ test('riskyHolder trusts /analyze involvement, then its factors, then the hand-m
   assert.equal(riskyHolder({ risk: { ...quiet, factorsFor: [{ code: 'NEW_SENDER' }, { code: 'PASSED_ON' }] } }), true);
   assert.equal(riskyHolder({ risk: { ...quiet, factorsFor: [{ code: 'NEW_SENDER' }] } }), false);
 });
+
+// ---------- Found by the review ----------
+
+const held = { freezeId: 'FZ-1', accountId: 'BK-100', amount: 20_000, kind: 'PERMANENT', status: 'ACTIVE', basis: 'BK-1', expiresAt: null };
+const askedHow = (status, since = NOW) => [{ info: 'HOW_IT_HAPPENED', messageId: 'MSG-1', status, since }];
+const minutesAgo = (n) => new Date(Date.parse(NOW) - n * 60_000).toISOString();
+const undoSheets = { BK: sheet({ release: [entry('BK-R', { evidence: ['ACCOUNT_CHECK', 'STATEMENT'] })] }) };
+
+test('the story is heard before a case with a freeze closes', async () => {
+  const waiting = await run(caseFile({ freezes: [held], asked: askedHow('WAITING') }));
+  assert.deepEqual([waiting.decision.action, waiting.close], ['WAIT', null]);
+  const theft = await run(caseFile({ freezes: [held], asked: askedHow('AVAILABLE'), evidence: [statement] }));
+  assert.equal(theft.close.outcome, 'RECOVERED');
+});
+
+test('no theft after all: our own freeze is lifted, then the case closes', async () => {
+  const file = (extra = {}) => caseFile({ freezes: [held], asked: askedHow('AVAILABLE'), evidence: [statement], ...extra });
+  const options = { sheets: undoSheets, verdict: 'NOT_THEFT' };
+  const first = await run(file(), options);
+  assert.deepEqual([first.decision.action, types(first), first.close], ['RELEASE', ['RELEASE_FREEZE'], null]);
+  const sent = (status) => [action('release:FZ-1', 'RELEASE_FREEZE', first.actions[0].action, status)];
+  assert.equal((await run(file({ actions: sent('sent') }), options)).decision.action, 'WAIT');
+  const lifted = await run(file({ actions: sent('done'), freezes: [{ ...held, status: 'RELEASED' }] }), { ...options, verdict: 'THEFT' });
+  assert.deepEqual([lifted.close.outcome, lifted.actions], ['REJECTED', []]);
+  const refused = await run(file({ actions: sent('rejected') }), options);
+  assert.equal(refused.close.outcome, 'REJECTED');
+  assert.match(refused.close.reportToBank, /officer/);
+  clearJudgements();
+  const half = await run(file(), { ...options, confidence: 0.65 });
+  assert.equal(half.close.outcome, 'RECOVERED', 'not sure enough to give the money back');
+});
+
+test('money that was released is not frozen again', async () => {
+  const plan = await run(caseFile({ freezes: [{ ...held, status: 'RELEASED' }] }));
+  assert.deepEqual(freezes(plan), []);
+});
+
+test('"later" is not waited for forever, except for the police report', async () => {
+  const file = (since) => ({ ...releaseFile({}, 8_000), asked: [{ info: 'SOURCE_OF_MONEY', messageId: 'MSG-1', status: 'LATER', since }] });
+  assert.equal((await run(file(minutesAgo(10)), { sheets: releaseSheets, verdict: 'RELEASE' })).decision.action, 'WAIT');
+  assert.equal((await run(file(minutesAgo(16)), { sheets: releaseSheets, verdict: 'RELEASE' })).decision.action, 'RELEASE');
+  const police = [{ info: 'POLICE_REPORT', messageId: 'MSG-1', status: 'LATER', since: minutesAgo(30) }];
+  const sheets = { BK: sheet({ freeze: [entry('BK-P', { evidence: ['POLICE_REPORT'] })] }) };
+  assert.equal((await run(caseFile({ asked: police }), { sheets })).close, null);
+});
+
+test('a renewal does not count the same money twice', async () => {
+  const sheets = { BK: sheet(), BZ: sheet() };
+  const temporary = { ...held, kind: 'TEMPORARY' };
+  const file = caseFile({
+    stolenTotal: 50_000, holders: [holder(), holder({ accountId: 'BK-200', stillHere: 30_000 })],
+    freezes: [temporary, { ...temporary, freezeId: null, status: 'REQUESTED' }],
+    actions: [action('freeze:BK-100:2', 'REQUEST_FREEZE', { account_id: 'BK-100', amount: 20_000, basis: 'BK-1' }, 'sent')],
+  });
+  assert.deepEqual(freezes(await run(file, { sheets })).map((a) => [a.account_id, a.amount]), [['BK-200', 30_000]]);
+});
+
+test('at the end of the run a freeze under review saved nothing', async () => {
+  const end = { freezes: [{ ...held, status: 'UNDER_REVIEW' }], deadlines: [{ kind: 'RUN_ENDS', at: NOW, passed: true }] };
+  assert.equal((await run(caseFile(end))).close.outcome, 'LOST');
+  const confirming = [action('confirm:FZ-1:BK-2', 'CONFIRM_FREEZE', { freeze_id: 'FZ-1' }, 'sent')];
+  assert.equal((await run(caseFile({ ...end, actions: confirming }))).close.outcome, 'RECOVERED');
+});

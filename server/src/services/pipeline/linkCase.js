@@ -55,8 +55,11 @@ export const linkMessage = (event, { runPk, caseId }, { kind, title, investigati
       [runPk],
     );
     if (caseId) { // stopped in the middle last time
-      if (!rows.some((c) => c.id === caseId)) await saveInvestigation(caseId, investigation);
-      return { caseId, joined: false, duplicateOf: null };
+      const known = rows.find((c) => c.id === caseId);
+      if (!known) await saveInvestigation(caseId, investigation);
+      else await joinFacts(known, investigation); // changes nothing if they are already in
+      const { rows: [first] } = await query('SELECT city_message_id AS id FROM case_messages WHERE case_id = $1 ORDER BY id LIMIT 1', [caseId]);
+      return { caseId, joined: first?.id !== event.id, duplicateOf: null };
     }
     const found = chooseCase(rows.map((c) => ({ ...c, matter: matterOf(c.kind, c.investigation) })), matterOf(kind, investigation));
     if (found?.status === 'open') {

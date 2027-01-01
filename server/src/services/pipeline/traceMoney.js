@@ -39,7 +39,8 @@ async function ask(input) {
 // ---------- Facts ----------
 // own: accounts of the person who lost the money. refs: payments named as stolen.
 // Returns everything that is worth saving, see `toTrace`.
-export async function findTheft({ own, refs, amounts, records, ...run }) {
+// sure: the ones we already counted as stolen before.
+export async function findTheft({ own, refs, sure = [], amounts, records, ...run }) {
   let answer = await ask({ ...run, callerAccounts: own, reported: refs, records });
   const known = refs.map((ref) => records.transfers.get(ref)).filter(Boolean);
   // Money that came in to the caller's account is not what they lost.
@@ -50,7 +51,7 @@ export async function findTheft({ own, refs, amounts, records, ...run }) {
 
   // Only look for more payments in accounts that belong to the caller.
   const choice = isTheirs && answer
-    ? chooseStolen({ named, suggestions: answer.suggestions ?? [], amounts })
+    ? chooseStolen({ named, sure, suggestions: answer.suggestions ?? [], amounts })
     : { refs: named.map((t) => t.ref), unsure: answer ? null : ML_DOWN };
   if (choice.unsure) unsure.push(choice.unsure);
   if (answer && choice.refs.join() !== refs.join()) {
@@ -242,7 +243,7 @@ export const traceCase = (caseId, { refresh = [], claims = null } = {}) =>
     const input = { runPk, runId, caseId, own: before.own, amounts, records };
     const facts = kind === 'RELEASE_REQUEST'
       ? await findFrozen(input)
-      : await findTheft({ ...input, refs: unique([...before.reported, ...(claims?.refs ?? [])]) });
+      : await findTheft({ ...input, sure: before.reported, refs: unique([...before.reported, ...(claims?.refs ?? [])]) });
     const now = cityNow(runPk) ?? new Date().toISOString();
     const trace = toTrace(facts, records, now);
     // Without an answer the last trace is still the best we have.
