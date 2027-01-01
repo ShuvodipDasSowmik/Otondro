@@ -159,11 +159,14 @@ test('after WRONG_CHANNEL the other choice may be tried', () => {
   assert.equal(why(file, night), null); // 22:00, outside the window on our clock
 });
 
-test('a freeze under review may be confirmed under the new freeze rule', () => {
-  const file = (status) => caseFile({ freezes: [held('DOEL', 1000, 'DW-C11', { kind: 'PERMANENT', status })] });
+test('a freeze under review may be confirmed under the new freeze rule, never under the replaced one', () => {
+  // The freeze was made under an older document (DW-C10); the sheet's current rule is DW-C11.
+  const file = (status) => caseFile({ freezes: [held('DOEL', 1000, 'DW-C10', { kind: 'PERMANENT', status })] });
   const action = { type: 'CONFIRM_FREEZE', freeze_id: 'FZ-1', basis: 'DW-C11', evidence: ['TX-DOEL'] };
   assert.equal(why(file('UNDER_REVIEW'), action), null);
   assert.match(why(file('ACTIVE'), action), /already permanent/);
+  // Seen in test-8: confirming under the replaced document is refused by the bank, so we block it first.
+  assert.match(why(file('UNDER_REVIEW'), { ...action, basis: 'DW-C10' }), /was replaced/);
 });
 
 test('Skyline: trace and statement', () => {
