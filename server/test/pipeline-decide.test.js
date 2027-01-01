@@ -567,3 +567,46 @@ test('the judge hears how many thefts reached an account, and nothing about thos
   await run({ ...releaseFile({}, 8_000), linkedCases: linkTo({ accountId: 'BK-001' }) }, { sheets: releaseSheets, verdict: 'KEEP', calls });
   assert.equal(calls[1].facts.releaseTarget.otherTheftsReachedIt, 1);
 });
+
+// ---------- Refused requests ----------
+
+const refusedFreeze = (n, reason, extra = {}) =>
+  action(`freeze:BK-100:${n}`, 'REQUEST_FREEZE', { account_id: 'BK-100', amount: 20_000, basis: 'BK-1', evidence: ['TX-1'], ...extra }, 'rejected', reason);
+const approval = { id: 'AP-1', kind: 'APPROVAL', accountId: 'BK-100', info: null, text: null };
+const approved = action('escalate:BK-100:1', 'ESCALATE', { account_id: 'BK-100', amount: 20_000, evidence: ['TX-1'] }, 'done');
+
+test('over a limit we did not know: ask for approval, then send it along', async () => {
+  const first = await run(caseFile({ actions: [refusedFreeze(1, 'OVER_LIMIT')] }));
+  assert.deepEqual(types(first), ['ESCALATE']);
+  const waiting = await run(caseFile({ actions: [refusedFreeze(1, 'OVER_LIMIT'), approved] }));
+  assert.deepEqual([waiting.decision.action, waiting.actions], ['WAIT', []]);
+  const second = await run(caseFile({ actions: [refusedFreeze(1, 'OVER_LIMIT'), approved], evidence: [approval] }));
+  assert.deepEqual(freezes(second).map((a) => a.evidence), [['TX-1', 'AP-1']]);
+  // Refused once more for another reason: the approval stays with the request.
+  const withApproval = refusedFreeze(2, 'WRONG_CHANNEL', { evidence: ['TX-1', 'AP-1'] });
+  const third = await run(caseFile({ actions: [refusedFreeze(1, 'OVER_LIMIT'), approved, withApproval], evidence: [approval] }));
+  assert.deepEqual(freezes(third).map((a) => [a.evidence, a.channel]), [[['TX-1', 'AP-1'], 'NIGHT']]);
+});
+
+test('a bank that takes no second request is not waited for', async () => {
+  const gone = await run(caseFile({ actions: [refusedFreeze(1, 'EVIDENCE_MISSING'), refusedFreeze(2, 'DUPLICATE_REQUEST')] }));
+  assert.equal(gone.close.outcome, 'LOST');
+  assert.ok(gone.decision.unsureAbout.some((note) => note.includes('only one request')));
+
+  const half = { freezeId: 'FZ-1', accountId: 'BK-100', amount: 10_000, kind: 'PERMANENT', status: 'ACTIVE', basis: 'BK-1', expiresAt: null };
+  const part = await run(caseFile({ freezes: [half], actions: [refusedFreeze(2, 'DUPLICATE_REQUEST', { amount: 10_000 })] }));
+  assert.equal(part.close.outcome, 'PARTIAL');
+
+  const open = action('freeze:BK-100:1', 'REQUEST_FREEZE', { account_id: 'BK-100', amount: 10_000, basis: 'BK-1', evidence: ['TX-1'] }, 'sent');
+  const wait = await run(caseFile({ actions: [open, refusedFreeze(2, 'DUPLICATE_REQUEST', { amount: 10_000 })] }));
+  assert.equal(wait.decision.action, 'WAIT'); // the first request still has no answer
+});
+
+test('a release refused because the freeze had ended: the money is free, and we say so', async () => {
+  const file = releaseFile({}, 8_000);
+  const answer = (reason) => [action('release:FZ-1', 'RELEASE_FREEZE', { freeze_id: 'FZ-1', evidence: ['ST-2'] }, 'rejected', reason)];
+  const ended = await run({ ...file, actions: answer('FREEZE_ENDED') }, { sheets: releaseSheets, verdict: 'RELEASE' });
+  assert.equal(ended.close.outcome, 'RELEASED');
+  const refused = await run({ ...file, actions: answer('EVIDENCE_MISSING') }, { sheets: releaseSheets, verdict: 'RELEASE' });
+  assert.equal(refused.close.outcome, 'RELEASE_REFUSED');
+});

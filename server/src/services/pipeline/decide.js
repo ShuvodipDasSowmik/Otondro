@@ -330,7 +330,7 @@ function blockOf(file, accountId) {
   const freezes = mine.filter((a) => a.type === 'REQUEST_FREEZE');
   const escalations = mine.filter((a) => a.type === 'ESCALATE');
   if ([...freezes, ...escalations].some(isPending)) return 'pending';
-  if (freezes.some((a) => a.reason === 'DUPLICATE_REQUEST')) return 'pending';
+  if (freezes.some((a) => a.reason === 'DUPLICATE_REQUEST')) return 'The bank takes only one request for this account and already had ours.';
   if (escalations.some(isRejected)) return 'Approval was refused.';
   if (file.freezes.some((f) => f.accountId === accountId && f.status === 'RELEASED')) return 'The bank lifted our freeze, so we do not ask again.';
   if (freezes.filter(isRejected).length > MAX_RETRIES) return 'The bank refused this freeze too often.';
@@ -407,7 +407,12 @@ function holderStep(file, plan, sheet, { holder, amount, committed }, undoableOn
   }
   if (last?.reason === 'OVER_LIMIT' && (entry.maxPerRequest === null || last.request.amount <= entry.maxPerRequest)) {
     if (!ofType(file, 'ESCALATE').some((a) => a.request.account_id === account)) return escalate(total);
+    if (!proof(file, 'APPROVAL', holder).length) { // granted, but not in the file yet
+      plan.waiting = true;
+      return;
+    }
   }
+  if (reasons.includes('OVER_LIMIT')) ids = uniq([...ids, ...proof(file, 'APPROVAL', holder)]);
   if (last?.reason === 'INSUFFICIENT_BALANCE' && last.request.amount <= cap) {
     // Part A traces the account again; until the balance it holds is lower, the same request would fail again.
     if (holder.stillHere >= last.request.amount) {
@@ -645,6 +650,9 @@ async function release(file, plan, sheets, judge) {
     return closeWith(file, plan, 'RELEASED', 'The freeze has been lifted.', target.amount);
   }
   if (sent.some(isPending)) return finish(plan, 'WAIT', 'Waiting for the bank to lift the freeze.');
+  if (sent.some((a) => a.reason === 'FREEZE_ENDED')) {
+    return closeWith(file, plan, 'RELEASED', 'The freeze had already ended, so the money is free.', target.amount);
+  }
   if (sent.some(isRejected)) return closeWith(file, plan, 'RELEASE_REFUSED', 'The bank refused to lift the freeze.', target.amount);
 
   if (askState(file, 'SOURCE_OF_MONEY') === 'waiting') return finish(plan, 'WAIT', 'Waiting to hear where the money came from.');
