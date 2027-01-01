@@ -143,6 +143,62 @@ onEvent('MESSAGE', async (event, ctx) => { ... })   // register once, at startup
 | Method | Path | Request | Response | Owner |
 |---|---|---|---|---|
 | GET | `/health` | none | `{ "status": "ok" }` | ML |
+| POST | `/analyze` | see below | see below | ML |
+
+### POST /analyze: trace stolen money and weigh the evidence
+Plain calculation: no LLM, no cost, nothing stored. Call it again whenever there is new data. It **never decides to freeze**. It gives the judge facts.
+
+Request (send the city's own JSON as it is, extra fields are ignored):
+```json
+{ "reported": ["TX-7043816"],
+  "callerAccounts": ["BC-1029"],
+  "accounts": [{ "account": { "...": "getAccount" }, "transfers": [ "...getAccountTransfers" ] }],
+  "transfers": [ "...getTransfer" ],
+  "holds": [{ "accountId": "NB-4471", "amount": 50000, "freezeId": "FZ-1", "sameTheft": true }],
+  "assess": ["TX-2464947"],
+  "now": "2027-01-01T23:10:00+06:00" }
+```
+- `reported`: the stolen transfers. Empty if the caller doesn't know: then only `suggestions` is filled.
+- `callerAccounts`: the victim's own accounts, from the login.
+- `holds`: freezes we asked for that still count, including pending and unanswered ones. `sameTheft: false` for another case.
+- `assess`: payments to judge without a theft report, such as the frozen payment in a release request.
+- `now`: city time.
+
+**Loop:** call it with the reported transfers and the caller's account → look up everything in `needAccounts` and `needTransfers` → call again → stop when both are empty (usually 2 to 4 calls).
+
+Response `200`:
+```json
+{ "methodVersion": "1.1",
+  "theft": { "amount": 85000, "cashedOut": 0, "stillTraceable": 85000 },
+  "needAccounts": ["NB-4471"], "needTransfers": [],
+  "accounts": [{ "accountId": "NB-4471", "bankId": "NEON", "received": 50000, "stolenLeft": 50000,
+    "freezeLimit": 50000, "traceRange": { "low": 46017, "high": 50000 }, "traceSure": true,
+    "involvement": "likely | unclear | unlikely", "shop": "yes | uncertain | no", "maybeHonest": true,
+    "trailEnds": "HELD | MOVED_ON | SHOP | NEEDS_LOOKUP",
+    "factorsFor": [{ "code": "NEW_SENDER", "text": "...", "evidenceIds": ["TX-6048556"] }],
+    "factorsAgainst": [], "unsureAbout": ["..."], "evidenceIds": ["TX-6048556"] }],
+  "assessed": [{ "ref", "accountId", "involvement", "factorsFor", "factorsAgainst", "unsureAbout" }],
+  "suggestions": [{ "ref", "accountId", "to", "amount", "at", "text" }],
+  "moneyMap": { "nodes": [{ "id", "bankId", "stolenLeft" }], "edges": [{ "ref", "from", "to", "amount", "stolenAmount", "at" }] },
+  "problems": [{ "code": "NOT_CALLERS_ACCOUNT", "ref", "text" }] }
+```
+- `factorsFor` means reasons to freeze. `factorsAgainst` means reasons not to. Together with `unsureAbout` and `evidenceIds` they fit `recordDecision`.
+- Codes in `factorsFor`: `NEW_SENDER`, `UNUSUAL_AMOUNT` or the stronger `VERY_UNUSUAL_AMOUNT`, `SIM_CHANGED`, `PASSED_ON`, `SEVERAL_NEW_SENDERS`, `SPLIT_UP`. In `factorsAgainst`: `KNOWN_SENDER`, `REGULAR_PAYMENT`, `STEADY_SHOP`. More may be added, so show `text` and don't fail on a new code.
+- `methodVersion`: save it with the decision, so it can be explained later.
+- `needAccounts` has the biggest amounts first. If a theft was split into many small parts it can be long, so look them up in that order.
+- `freezeLimit` is the most we may ask for, **not** advice to freeze. Bank limits and required proof are checked by the gate.
+- `maybeHonest: true`: nothing seen so far rules out an honest owner whom the thief paid, for example for a used phone. `unsureAbout` says so in words. It is **not** a reason to wait: see the rules below.
+- `suggestions`: unusual payments from the caller's account that were not reported.
+- `problems`: `TRANSFER_UNKNOWN` (not in the data sent), `NOT_CALLERS_ACCOUNT`.
+
+Errors: `400 VALIDATION`.
+
+**How the decision step should use it** (proposed by ML, for the owner of F11 and F12 to confirm)
+1. Never freeze more than `freezeLimit`, and never the whole account because of `involvement`.
+2. With `maybeHonest`, still act if the evidence and the bank's rule allow it, because waiting can lose the money (`CN-02`). Record the doubt: pass `unsureAbout` to `recordDecision`.
+3. With `maybeHonest` at Neon, prefer the temporary freeze. It ends by itself unless we confirm it, so call `/analyze` again before confirming. The other banks' current documents don't offer one.
+4. Call `/analyze` again on `TRANSFER_SEEN`, on a new message in the case, and before `CONFIRM_FREEZE`. Watch accounts that are `HELD`.
+5. If the owner of a frozen account writes in, ask for `SOURCE_OF_MONEY`, send the frozen payment in `assess`, and compare the two. Release only with the proof that bank asks for. We can't ask people who haven't written to us.
 
 <!-- Template for new endpoints:
 ### POST /api/<feature>
