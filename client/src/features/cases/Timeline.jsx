@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { cx } from '../../components/cx.js'
 import Icon from '../../components/Icon.jsx'
 import { humanize } from '../documents/format.js'
@@ -89,7 +90,7 @@ function Correction({ value }) {
   )
 }
 
-function CaseStep({ step }) {
+function CaseStep({ step, reviewSlot }) {
   const data = step.data ?? {}
   const blocked = Boolean(data.blocked) || step.title.startsWith('AI proposed')
   const why = !blocked && (data.factorsFor || data.factorsAgainst)
@@ -103,8 +104,9 @@ function CaseStep({ step }) {
       <span className={cx('absolute -start-3 top-0 inline-flex size-6 items-center justify-center rounded-pill', tone)}>
         <Icon name={icon} className="size-3.5" />
       </span>
-      <p className="text-sm text-ink-muted font-mono tabular-nums">
-        {[cityTime(step.cityAt), actor].filter(Boolean).join(' · ')}
+      <p className="flex min-h-6 items-center gap-2 text-sm">
+        <span className="font-medium">{actor}</span>
+        <span className="font-mono tabular-nums text-ink-muted">{cityTime(step.cityAt)}</span>
       </p>
       <div className="mt-1 space-y-2">
         {why ? (
@@ -126,24 +128,45 @@ function CaseStep({ step }) {
         {snippets && <InjectionFlag snippets={snippets} />}
         {data.correction && <Correction value={data.correction} />}
         {step.unsure && <UncertaintyNote items={data.unsureAbout} />}
+        {/* Officer review controls attach here, under decisions only. */}
+        {isDecision(step) && reviewSlot && <div data-slot="review">{reviewSlot(step)}</div>}
       </div>
     </li>
   )
 }
 
-export default function Timeline({ steps, open }) {
+const isDecision = (step) => Boolean(step.data?.factorsFor || step.data?.factorsAgainst) && !step.data.blocked
+// What is left when an officer only wants the turning points.
+const isKey = (step) => isDecision(step) || step.unsure || step.data?.blocked || step.data?.correction || step.title.startsWith('AI proposed') || injectionSnippets(step)
+
+/** reviewSlot(step): optional controls rendered under each AI decision. */
+export default function Timeline({ steps, open, reviewSlot }) {
+  const [keyOnly, setKeyOnly] = useState(false)
+  const keySteps = steps.filter(isKey)
+  const shown = keyOnly ? keySteps : steps
   return (
-    <ol className="relative ms-3 border-s border-rule space-y-5">
-      {steps.map((step) => <CaseStep key={step.id} step={step} />)}
-      {open && (
-        <li className="ps-6 relative">
-          <span className="absolute -start-3 top-0 inline-flex size-6 items-center justify-center rounded-pill bg-ai text-on-primary">
-            <Icon name="spinner" className="size-3.5 animate-spin" />
-          </span>
-          <p className="font-medium text-ai">Case still open</p>
-          <p className="text-sm text-ink-muted">New steps appear here on their own.</p>
-        </li>
+    <>
+      {keySteps.length > 0 && keySteps.length < steps.length && (
+        <div role="group" aria-label="Which steps to show" className="mb-5 inline-flex gap-1 rounded-control bg-sunk p-1 text-sm">
+          {[[false, `All steps ${steps.length}`], [true, `Decisions and warnings ${keySteps.length}`]].map(([value, label]) => (
+            <button key={label} type="button" aria-pressed={keyOnly === value} onClick={() => setKeyOnly(value)} className="rounded-control px-3 py-1 tabular-nums text-ink-muted aria-pressed:bg-surface aria-pressed:font-medium aria-pressed:text-ink aria-pressed:shadow-card">
+              {label}
+            </button>
+          ))}
+        </div>
       )}
-    </ol>
+      <ol className="relative ms-3 border-s border-rule-strong space-y-6">
+        {shown.map((step) => <CaseStep key={step.id} step={step} reviewSlot={reviewSlot} />)}
+        {open && (
+          <li className="ps-6 relative">
+            <span className="absolute -start-3 top-0 inline-flex size-6 items-center justify-center rounded-pill bg-ai text-on-primary">
+              <Icon name="spinner" className="size-3.5 animate-spin" />
+            </span>
+            <p className="font-medium text-ai">Case still open</p>
+            <p className="text-sm text-ink-muted">New steps appear here on their own.</p>
+          </li>
+        )}
+      </ol>
+    </>
   )
 }

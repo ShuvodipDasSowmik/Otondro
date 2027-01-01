@@ -1,8 +1,10 @@
+import { Fragment } from 'react'
 import { NavLink } from 'react-router-dom'
 import Icon from '../Icon.jsx'
 import IconButton from '../IconButton.jsx'
+import ThemeSwitch from '../ThemeSwitch.jsx'
 
-/** items: [{ to, icon, label, badge? }] */
+/** items: [{ to, icon, label, badge?, group? }]. `group` starts a labelled section. */
 export default function SideNav({ open, onClose, items, context, person, detail, onSignOut, signingOut }) {
   return (
     <>
@@ -16,8 +18,9 @@ export default function SideNav({ open, onClose, items, context, person, detail,
         {context}
         <nav className="mt-3 space-y-0.5">
           {items.map((item) => (
+            <Fragment key={item.to}>
+            {item.group && <p className="px-2.5 pt-4 pb-1 text-xs text-ink-faint">{item.group}</p>}
             <NavLink
-              key={item.to}
               to={item.to}
               onClick={onClose}
               className="flex items-center gap-3 h-10 px-2.5 rounded-control text-ink-muted hover:bg-sunk focus-visible:-outline-offset-2 aria-[current=page]:bg-primary-tint aria-[current=page]:text-primary aria-[current=page]:font-medium"
@@ -25,6 +28,7 @@ export default function SideNav({ open, onClose, items, context, person, detail,
               <Icon name={item.icon} />{item.label}
               {item.badge && <span className="ms-auto text-xs tabular-nums">{item.badge}</span>}
             </NavLink>
+            </Fragment>
           ))}
         </nav>
         <div className="mt-6 border-t border-rule pt-3 px-2.5">
@@ -35,6 +39,7 @@ export default function SideNav({ open, onClose, items, context, person, detail,
             {signingOut ? 'Signing out…' : 'Sign out'}
           </button>
         </div>
+        <ThemeSwitch />
       </aside>
     </>
   )

@@ -52,7 +52,7 @@ function CaseCosts({ cases }) {
       render: money,
     },
   ]
-  return <DataTable className="mt-3" label="Cost per case" columns={columns} rows={rows} rowKey={(c) => c.caseId} />
+  return <DataTable stack={false} className="mt-3" label="Cost per case" columns={columns} rows={rows} rowKey={(c) => c.caseId} />
 }
 
 function Breakdown({ data }) {

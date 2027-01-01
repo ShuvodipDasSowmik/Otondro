@@ -16,7 +16,7 @@ export default function CaseRow({ item }) {
   const opened = cityTime(item.openedCityAt)
   return (
     <li>
-      <Link to={`/bank/cases/${encodeURIComponent(item.id)}`} className="grid gap-2 px-4 py-4 hover:bg-paper focus-visible:-outline-offset-2 md:grid-cols-[7rem_minmax(0,1fr)_8rem_10rem] md:items-center">
+      <Link to={`/bank/cases/${encodeURIComponent(item.id)}`} className="grid gap-2 px-4 py-4 transition-colors hover:bg-sunk/60 focus-visible:-outline-offset-2 md:grid-cols-[7rem_minmax(0,1fr)_8rem_10rem] md:items-center">
         <span className="font-mono text-sm">
           {caseRef(item)}
           {opened && <span className="text-ink-muted tabular-nums max-md:ms-2 md:block">{opened}</span>}
@@ -24,7 +24,7 @@ export default function CaseRow({ item }) {
         <span className="min-w-0 break-words">
           <span className="block font-medium" {...bnProps(title)}>{title}</span>
           {item.title && item.summary && item.summary !== item.title && (
-            <span className="block text-sm text-ink-muted" {...bnProps(item.summary)}>{item.summary}</span>
+            <span className="mt-0.5 block max-w-[68ch] text-sm text-ink-muted line-clamp-2" {...bnProps(item.summary)}>{item.summary}</span>
           )}
           <span className="mt-1 flex flex-wrap items-center gap-1.5">
             {item.flags.filter((f) => flags[f]).map((f) => {

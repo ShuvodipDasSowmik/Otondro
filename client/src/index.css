@@ -2,15 +2,15 @@
 
 @theme {
   /* Surfaces: the docket paper */
-  --color-paper: #F4F1EA;
-  --color-surface: #FFFFFF;
-  --color-sunk: #ECE8DE;
+  --color-paper: #EFEBE1;
+  --color-surface: #FBF9F4;
+  --color-sunk: #E7E2D6;
   --color-rule: #DAD4C6;
   --color-rule-strong: #B7AF9E;
   /* Ink */
   --color-ink: #18212B;
   --color-ink-muted: #4B5461;
-  --color-ink-faint: #646B74;
+  --color-ink-faint: #5C636C;
   --color-on-ink: #F4F1EA;
   --color-on-ink-muted: #C9C4B8;
   /* Brand: banknote green */
@@ -36,6 +36,16 @@
   /* Browser surfaces */
   --color-focus: #1C5D86;
   --color-selection: #CFE2D7;
+  /* Evidence board (money map) */
+  --color-board: #DFD5C1;
+  --color-board-grain: #CDBFA3;
+  --color-thread: #A83B33;
+  /* Bank tags: always shown next to the bank's name, never colour alone */
+  --color-bank-bcb: #8A5A12;
+  --color-bank-doel: #6B3F86;
+  --color-bank-neon: #17686A;
+  --color-bank-ohb: #7A4636;
+  --color-bank-sky: #2F5F9E;
 
   --font-display: "Source Serif 4", "Noto Sans Bengali", Georgia, serif;
   --font-sans: "IBM Plex Sans", "Noto Sans Bengali", system-ui, sans-serif;
@@ -52,17 +62,62 @@
   --ease-settle: cubic-bezier(0.16, 1, 0.3, 1);
   --animate-stamp: stamp 420ms var(--ease-settle) both;
   --animate-caret: caret 1s steps(2) infinite;
+  --animate-thread: thread 900ms var(--ease-settle) backwards;
 
   @keyframes stamp {
     0% { opacity: 0; transform: scale(1.22) rotate(-7deg); filter: blur(3px); }
     100% { opacity: 1; transform: scale(1) rotate(-2deg); filter: blur(0); }
   }
   @keyframes caret { 50% { opacity: 0; } }
+  /* The dash lives only inside the animation, so a finished thread is a plain solid line. */
+  @keyframes thread { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
 }
 
 @layer base {
   html { -webkit-text-size-adjust: 100%; }
   body { color-scheme: light; }
+
+  /* Night desk: the same tokens for a dim room. Set on <html> by index.html and hooks/useTheme.js. */
+  :root[data-theme="night"] {
+    --color-paper: #181B1E;
+    --color-surface: #212529;
+    --color-sunk: #2A2F34;
+    --color-rule: #383E44;
+    --color-rule-strong: #59616A;
+    --color-ink: #E4E0D6;
+    --color-ink-muted: #B7B3A9;
+    --color-ink-faint: #9C998F;
+    --color-on-ink: #181B1E;
+    --color-on-ink-muted: #464B50;
+    --color-primary: #7FC1A4;
+    --color-primary-hover: #97D0B6;
+    --color-primary-tint: #1E372E;
+    --color-on-primary: #10221B;
+    --color-freeze: #8FC2E3;
+    --color-freeze-tint: #1D3240;
+    --color-danger: #EC9A92;
+    --color-danger-hover: #F2B3AC;
+    --color-danger-tint: #3D2422;
+    --color-warning: #DDB368;
+    --color-warning-tint: #372D19;
+    --color-success: #94C899;
+    --color-success-tint: #223423;
+    --color-info: #A9C0D6;
+    --color-info-tint: #25323E;
+    --color-ai: #AEB7EC;
+    --color-ai-tint: #282C45;
+    --color-focus: #8FC2E3;
+    --color-selection: #2F5243;
+    --color-board: #26231E;
+    --color-board-grain: #3A352C;
+    --color-thread: #D9776E;
+    --color-bank-bcb: #D9AE5F;
+    --color-bank-doel: #C3A0DB;
+    --color-bank-neon: #74C4C4;
+    --color-bank-ohb: #D59C89;
+    --color-bank-sky: #8FB4E8;
+  }
+  :root[data-theme="night"] body { color-scheme: dark; }
   ::selection { background: var(--color-selection); color: var(--color-ink); }
   :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
   input, textarea, select { caret-color: var(--color-primary); }

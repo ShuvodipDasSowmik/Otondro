@@ -51,6 +51,21 @@ const columns = [
   },
 ]
 
+// Temporary freezes first (soonest to end at the top), then other active ones, then history.
+const rank = (f) => (isTemporary(f) ? 0 : f.status === 'ACTIVE' ? 1 : 2)
+const byUrgency = (a, b) => rank(a) - rank(b) || String(a.expiresCityAt ?? '').localeCompare(String(b.expiresCityAt ?? ''))
+
+function Totals({ freezes }) {
+  const active = freezes.filter((f) => f.status === 'ACTIVE')
+  const temporary = active.filter(isTemporary).length
+  return (
+    <p className="mt-2 text-ink-muted">
+      <span className="font-mono tabular-nums text-ink">{formatTaka(active.reduce((sum, f) => sum + f.amount, 0))}</span> held by {active.length} active {active.length === 1 ? 'freeze' : 'freezes'}
+      {temporary > 0 && <> · <span className="font-medium text-danger">{temporary} temporary, shown first</span></>}
+    </p>
+  )
+}
+
 export default function BankFreezes() {
   const { user } = useAuth()
   const { data, error, loading, reload } = usePolling(load, 10_000)
@@ -58,13 +73,14 @@ export default function BankFreezes() {
   return (
     <>
       <h1 className="font-display text-3xl font-semibold tracking-tight">Freezes at {user.bank?.name}</h1>
+      {data?.freezes.length > 0 && <Totals freezes={data.freezes} />}
       {!data && error && <ErrorState className="mt-6" title="Couldn't load freezes" body={`${error.message} Freezes themselves are unaffected.`} onRetry={reload} retrying={loading} />}
       {!data && !error && <Skeleton className="mt-6" />}
       {data && error && <Alert tone="warning" className="mt-4">Couldn't refresh. Showing the last list; trying again shortly.</Alert>}
       {data && (data.freezes.length === 0 ? (
         <EmptyState className="mt-6" icon="lock" title={`No freezes at ${user.bank?.name}`} body={`When the system freezes money in a ${user.bank?.name} account, it shows here with its document and expiry.`} />
       ) : (
-        <DataTable className="mt-6" label="Freezes" columns={columns} rows={data.freezes} rowKey={(f) => f.id} rowClassName={(f) => (isTemporary(f) ? 'bg-danger-tint/40' : undefined)} />
+        <DataTable className="mt-6" label="Freezes" columns={columns} rows={[...data.freezes].sort(byUrgency)} rowKey={(f) => f.id} rowClassName={(f) => (isTemporary(f) ? 'bg-danger-tint/40' : undefined)} />
       ))}
     </>
   )

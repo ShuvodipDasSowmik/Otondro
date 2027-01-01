@@ -2,7 +2,7 @@ import { cityTime } from '../cases/format.js'
 import { humanize, issuerName } from '../documents/format.js'
 import { localTime } from './format.js'
 
-export const failureTitle = (f) => `${humanize(f.kind)}${f.bankId ? ` · ${issuerName(f.bankId)}` : ''}`
+export const failureTitle = (f) => `${humanize(f.kind).replace(/^Llm\b/, 'LLM')}${f.bankId ? ` · ${issuerName(f.bankId)}` : ''}`
 
 /** The reference's failure log: city time, what failed, and whether it recovered. */
 export default function FailureLog({ failures, runId }) {
