@@ -8,6 +8,7 @@ import { errorHandler, notFound } from './middleware/errors.js';
 import { healthLimit } from './middleware/rateLimit.js';
 import adminRoutes from './routes/admin.js';
 import authRoutes from './routes/auth.js';
+import bankDocumentRoutes from './routes/bankDocuments.js';
 import bankRoutes from './routes/banks.js';
 import eventRoutes from './routes/events.js';
 
@@ -35,6 +36,7 @@ app.use('/events', eventRoutes); // parses its own body, after the key check
 app.use('/api', express.json({ limit: '1mb' }), cookieParser());
 app.use('/api/auth', authRoutes);
 app.use('/api/banks', bankRoutes);
+app.use('/api/bank/documents', bankDocumentRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api', notFound);
 

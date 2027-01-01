@@ -88,3 +88,6 @@ export const approveBank = (bankId) => request('POST', `/api/admin/banks/${id(ba
 export const suspendBank = (bankId) => request('POST', `/api/admin/banks/${id(bankId)}/suspend`)
 export const approveOfficer = (userId) => request('POST', `/api/admin/officers/${id(userId)}/approve`)
 export const rejectOfficer = (userId) => request('POST', `/api/admin/officers/${id(userId)}/reject`)
+
+export const bankDocuments = () => request('GET', '/api/bank/documents')
+export const bankDocument = (documentId) => request('GET', `/api/bank/documents/${id(documentId)}`)
