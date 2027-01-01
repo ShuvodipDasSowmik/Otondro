@@ -68,6 +68,36 @@ test('a bank that is down for a while does not cost us a message', async () => {
   assert.equal(tries, 4);
 });
 
+test('a database that is away for a while does not cost us a message', async () => {
+  let tries = 0;
+  setMessageHandler(async (event) => {
+    if (event.id === 'MSG-DB' && ++tries <= 3) throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+  });
+  await send(message('R-2', 3, 'MSG-DB'));
+  await settled('R-2', 3);
+  setMessageHandler(async () => {});
+  assert.deepEqual([await statusOf('R-2', 3), tries], ['done', 4]);
+});
+
+test('an event whose failure could not be saved does not block its case', async () => {
+  let tries = 0;
+  setMessageHandler(async (event) => {
+    if (event.id !== 'MSG-STUCK' || ++tries > 1) return;
+    await query(`CREATE FUNCTION db_is_away() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'database is away'; END $$`);
+    await query('CREATE TRIGGER away BEFORE UPDATE ON events FOR EACH ROW EXECUTE FUNCTION db_is_away()');
+    throw new Error('Connection terminated unexpectedly');
+  });
+  await send(message('R-2', 4, 'MSG-STUCK'));
+  await until(() => tries === 1, 'the first try');
+  await sleep(200); // saving the failure fails too
+  assert.equal(await statusOf('R-2', 4), 'processing');
+  await query('ALTER TABLE events DISABLE TRIGGER away');
+  await send({ run_id: 'R-2', n: 5, kind: 'CALLER_UPDATE', message_id: 'MSG-STUCK', info: 'RECIPIENT', evidence_id: 'ST-1', text: 'x', attachments: [] });
+  await settled('R-2', 5);
+  setMessageHandler(async () => {});
+  assert.deepEqual([await statusOf('R-2', 4), tries], ['done', 2]);
+});
+
 test('banks connect, and the token is not kept in the event', async () => {
   const joined = { run_id: 'R-3', n: 1, kind: 'BANK_JOINED', bank: 'BCB', name: 'Byte City Bank', token: 'secret-1' };
   city.failNext.push({ match: (m, path) => path.endsWith('/connect'), status: 503, error: 'BANK_UNAVAILABLE' });
