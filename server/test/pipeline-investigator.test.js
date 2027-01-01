@@ -72,7 +72,7 @@ test('a theft becomes one case with the trail, one question and one watch', asyn
   assert.deepEqual(file.holders.map((h) => [h.accountId, h.stolenArrived, h.stillHere]), [['NB-3', 40000, 0], ['OH-4', 25000, 25000]]);
   assert.deepEqual(file.holders[0].risk, {
     accountAgeDays: 13, simChangedHoursAgo: null, newPayers: 1, movedOutWithinMinutes: 3, dealtBefore: false, memos: [],
-    shop: 'no', involvement: 'likely', signsFor: ['Never paid before.'], signsAgainst: [],
+    shop: 'no', involvement: 'likely', factorsFor: [{ code: 'NEW_SENDER', text: 'Never paid before.' }], factorsAgainst: [],
   });
   assert.equal(file.callers[0].ownsAccount, true);
   assert.deepEqual(file.evidence.filter((e) => e.kind === 'TRACE').map((e) => e.id), ['TX-1000', 'TX-1001']);

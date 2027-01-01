@@ -37,7 +37,7 @@ export const CaseFile = z.object({
     traceRefs: z.array(z.string()),       // transfers that brought the money: the TX- evidence
     checked: z.boolean(),                 // looked up in this run: the account id counts as evidence
     risk: z.record(z.string(), z.unknown()),  // accountAgeDays, simChangedHoursAgo, newPayers, movedOutWithinMinutes, dealtBefore, memos,
-                                              // shop, and what the records suggest: involvement, signsFor, signsAgainst
+                                              // shop, and what the records suggest: involvement, factorsFor, factorsAgainst
   })),
   cashedOut: z.number().int(),
   releaseTarget: z.object({

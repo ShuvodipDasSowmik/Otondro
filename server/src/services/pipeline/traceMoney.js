@@ -24,6 +24,7 @@ export const forgetRecords = (caseId) => recordsOfCase.delete(caseId);
 const taka = (amount) => `${amount.toLocaleString('en-US')} taka`;
 const unique = (values) => [...new Set(values.filter(Boolean))];
 const textsOf = (factors) => factors.map((f) => f.text);
+const signs = (factors) => factors.map(({ code, text }) => ({ code, text }));
 
 // The ML service being down must not stop a case: null, and the deadline check tries again.
 async function ask(input) {
@@ -93,8 +94,8 @@ function riskFacts({ account, transfers }, result, edges, now) {
     memos: unique(transfers.filter((t) => arrived.some((e) => e.ref === t.ref)).map((t) => t.memo)),
     shop: result.shop,
     involvement: result.involvement,
-    signsFor: textsOf(result.factorsFor),
-    signsAgainst: textsOf(result.factorsAgainst),
+    factorsFor: signs(result.factorsFor),
+    factorsAgainst: signs(result.factorsAgainst),
     regularIncome: result.facts?.regularIncome,
   };
 }
