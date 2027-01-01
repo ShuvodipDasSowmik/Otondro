@@ -78,14 +78,16 @@ A case concerns a bank when the bank is in `cases.banks`. Default: cases of the 
   "links": [{ "caseId", "accountId", "reason" }],
   "visibility": { "hiddenFields": [string], "reason": string } }
 ```
-Cross-bank rule (R40): a bank sees everything about its own customers and accounts; for another bank's customers the server replaces `customerName` with the bank name ("Doel Wallet customer") and masks account ids to `XX-••••1234` unless the account is at the viewing bank; `visibility` says what was hidden and why. `trail` comes from `cases.investigation` (written by the pipeline); `null` until it exists.
+`steps[].data` keys (the pipeline writes them, the CaseDetail screen reads them): `factorsFor`, `factorsAgainst`, `unsureAbout` (arrays of strings: render "Why this decision"), `blocked: true` + `action` + `reason` (a blocked AI proposal; title starts "AI proposed"), `injection` or `givesOrders` (text that tried to instruct the system), `correction` (`{ id, reason, matchedOn: [string] }`: an officer correction applied), `attachments` (files of a caller answer), `bankId` (the bank the step is about; used for redaction).
+
+Cross-bank rule (R40): a bank sees everything about its own customers and accounts; for another bank's customers the server replaces `customerName` with the bank name ("Doel Wallet customer") and masks account ids to the bank prefix + last 2 characters (`DW-••90`) unless the account is at the viewing bank; `visibility` says what was hidden and why. `trail` comes from `cases.investigation` (written by the pipeline); `null` until it exists.
 
 ### Internal service interfaces (server only, used by the event engine)
 - `readPdf(buffer, { runPk?, caseId?, purpose })` → `{ text, fields: { transferRefs, accounts, amounts, dates }, via: "pdf_text_layer" | "tesseract" | "llm", confidence, pages, language, costUsd, cached }` (order: cache → text layer → Tesseract → Gemini; see README) (`server/src/services/pdfText.js`)
 - `findRules({ bankId, action?, topic?, runPk? })` → `[RuleCard & { effective, docType, appliesToAll }]` in precedence order (`server/src/services/bankRules.js`)
 - `applyRuleChange(runPk, ruleChangeEvent)` → `{ documentId, withdrawn, freezesUnderReview }` (`bankRules.js`)
 - `generateJson({ tier, system, parts, schema, jsonSchema, stage, runPk?, caseId? })` → `{ data, usage: { tokensIn, tokensOut, usd, model, latencyMs } }` (data zod-validated, cost logged; `server/src/services/llm.js`)
-- **Case pipeline interface** (`server/src/services/pipeline/types.js`, plan `docs/plans/M-case-pipeline.md`): Part A `buildCaseFile(caseId)` → `CaseFile`; Part B `decide(CaseFile)` → `Plan`, `executePlan(CaseFile, Plan)`, `answerMessage({ runPk, runId, messageId, bankId, reading })`. Handlers registered in `pipeline/index.js` when `PIPELINE=on`.
+- **Case pipeline interface** (`server/src/services/pipeline/types.js`, plan `docs/plans/M-case-pipeline.md`): Part A `buildCaseFile(caseId)` → `CaseFile`; Part B `decide(CaseFile)` → `Plan`, `executePlan(CaseFile, Plan)`, `answerMessage(event, ctx, reading)`, `renderTemplate(outcome, language, values)`. Handlers registered in `pipeline/index.js` when `PIPELINE=on`.
 - All city calls go through `cityClient.js`, which throttles to < 10 requests/second (the city answers `SLOW_DOWN` above that).
 
 ## Byte City event API (public, not under `/api`)
