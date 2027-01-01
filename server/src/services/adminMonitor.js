@@ -4,6 +4,8 @@ import { query } from '../db.js';
 import { cityGet } from './cityClient.js';
 import { cityNow } from './cityClock.js';
 
+export { shadowReport as shadowModel } from './pipeline/shadow.js';
+
 const TEST_TIMEOUT_MS = 8000; // below the client's 10 s, whatever the city client is still retrying
 const RECENT_FAILURES = 30;
 
