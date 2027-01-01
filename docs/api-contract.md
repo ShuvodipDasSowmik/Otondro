@@ -225,6 +225,14 @@ Response: `{ "methodVersion", "decision": "same | maybe | new", "bestCaseId": "u
 - `same`: add the message to `bestCaseId`. `new`: open a case. `maybe`: let the LLM choose from `matches`, or open a new case. Joining can't be undone.
 - Belonging to a case gives **no right to hear about it**. Tell a caller who doesn't own the account only what `CN-02` allows.
 
+### POST /similar-corrections: which officer corrections are about a case like this one? (O3)
+Request: `{ "current": Fingerprint, "corrections": [{ "id", "fingerprint": Fingerprint }] }`
+`Fingerprint`: `{ "decision": "FREEZE", "caseKind": "THEFT", "bankId", "amount", "facts" }`, with `facts` = `holders[].risk`, or `releaseTarget.facts` for a release.
+Response: `{ "methodVersion", "matches": [{ "id", "similarity": 0.84, "matchedOn": ["a steady shop", "a similar amount"] }] }`: at most 2, best first.
+- Same decision and case kind only. Two cases are alike only if something that stands out is present in **both**. When nothing stands out, no correction is returned.
+- **Server side, for Part B:** `services/correctionMatch.js` has `similarCorrections(caseFile, decision)`, with the result of `findSimilarCorrections`, so `pipeline/corrections.js` can simply call it. It also has `fingerprintOf(caseFile, decision, accountId)` to save in `corrections.fingerprint`.
+- The officer's reason is never sent to the ML service. It can reach another bank's case, so the corrections page should ask officers not to name people or accounts.
+
 ### POST /link-cases: cases with different victims and the same criminal account (O1)
 Request: `{ "cases": [{ "caseId", "victimAccounts": [], "accounts": [{ "accountId", "involvement", "shop", "isAgent": false }] }] }`, with `accounts` from `/analyze`.
 Response: `{ "links": [{ "caseA", "caseB", "accountId", "reason" }] }`, which fits `case_links`. Honest shops, agents and victims' own accounts never link cases.

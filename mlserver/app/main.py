@@ -7,9 +7,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 
 from app.analysis import analyze
+from app.correction_schemas import SimilarRequest
 from app.match_schemas import LinkRequest, MatchRequest
 from app.models.links import link_cases
 from app.models.matching import match_case
+from app.models.similarity import similar_corrections
 from app.schemas import AnalyzeRequest
 
 app = FastAPI(title="Golden Hour ML service")
@@ -53,3 +55,8 @@ async def match_case_route(request: Request) -> Response:
 @app.post("/link-cases")
 async def link_cases_route(request: Request) -> Response:
     return await _answer(request, LinkRequest, link_cases)
+
+
+@app.post("/similar-corrections")
+async def similar_corrections_route(request: Request) -> Response:
+    return await _answer(request, SimilarRequest, similar_corrections)

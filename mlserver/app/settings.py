@@ -2,7 +2,7 @@
 
 # Returned with every answer, so an old decision can be explained with the limits of that day.
 # Change it whenever a limit or a rule changes.
-METHOD_VERSION = "1.3"
+METHOD_VERSION = "1.4"
 
 # How unusual an amount must be (modified z-score). 3.5 is the common textbook cut-off, not tuned by us.
 UNUSUAL_SCORE = 3.5
@@ -68,3 +68,12 @@ MAYBE_BITS = 3.0
 # Two cases this close to each other: we can't say which one it is.
 TIE_BITS = 1.0
 AMOUNT_TOLERANCE = 0.05
+
+# ---------- Which officer corrections are about a case like this one? ----------
+# A trait that stands out counts twice as much as the amount, the bank or the level of involvement.
+TRAIT_WEIGHT = 2.0
+SIMILAR_ENOUGH = 0.6
+MAX_CORRECTIONS = 2
+AMOUNT_SPAN = 10.0  # amounts this many times apart have nothing in common
+NEW_ACCOUNT_DAYS = 30
+CORRECTION_NEW_PAYERS = 3
