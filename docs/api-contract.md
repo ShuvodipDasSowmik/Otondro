@@ -57,6 +57,7 @@ Middleware for later bank routes: `requireAuth` → `requireRole('bank_officer')
 - `findRules({ bankId, action?, topic?, runPk? })` → `[RuleCard & { effective, docType, appliesToAll }]` in precedence order (`server/src/services/bankRules.js`)
 - `applyRuleChange(runPk, ruleChangeEvent)` → `{ documentId, withdrawn, freezesUnderReview }` (`bankRules.js`)
 - `generateJson({ tier, system, parts, schema, jsonSchema, stage, runPk?, caseId? })` → `{ data, usage: { tokensIn, tokensOut, usd, model, latencyMs } }` (data zod-validated, cost logged; `server/src/services/llm.js`)
+- **Case pipeline interface** (`server/src/services/pipeline/types.js`, plan `docs/plans/M-case-pipeline.md`): Part A `buildCaseFile(caseId)` → `CaseFile`; Part B `decide(CaseFile)` → `Plan`, `executePlan(CaseFile, Plan)`, `answerMessage({ runPk, runId, messageId, bankId, reading })`. Handlers registered in `pipeline/index.js` when `PIPELINE=on`.
 - All city calls go through `cityClient.js`, which throttles to < 10 requests/second (the city answers `SLOW_DOWN` above that).
 
 ## Byte City event API (public, not under `/api`)
