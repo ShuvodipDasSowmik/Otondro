@@ -1,0 +1,23 @@
+# Optional Render Blueprint. "sync: false" values are typed into the dashboard, never committed. See DEPLOY.md.
+services:
+  - type: web
+    name: golden-hour
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - { key: DATABASE_URL, sync: false }
+      - { key: ACCESS_TOKEN_SECRET, sync: false }
+      - { key: REFRESH_TOKEN_SECRET, sync: false }
+      - { key: GEMINI_API_KEY, sync: false }
+      - { key: GEMINI_API_KEY_BACKUP, sync: false }
+      - { key: GEMINI_MODEL_LIGHT, sync: false }
+      - { key: GEMINI_MODEL_MEDIUM, sync: false }
+      - { key: GEMINI_MODEL_HEAVY, sync: false }
+      - { key: CITY_URL, sync: false }
+      - { key: CITY_KEY, sync: false }
+      - { key: CITY_SOURCE, sync: false }
+      - { key: PIPELINE, sync: false }
+      - { key: OCR_LOCAL, sync: false }

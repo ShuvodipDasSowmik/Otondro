@@ -3,9 +3,12 @@ import AdminLayout from './components/layouts/AdminLayout.jsx'
 import BankLayout from './components/layouts/BankLayout.jsx'
 import { homeFor, useAuth } from './features/auth/AuthContext.jsx'
 import { RequireAdmin, RequireBank, SessionGate } from './features/auth/guards.jsx'
+import AdminActivity from './pages/admin/AdminActivity.jsx'
 import AdminBanks from './pages/admin/AdminBanks.jsx'
+import AdminCosts from './pages/admin/AdminCosts.jsx'
 import AdminLogin from './pages/admin/AdminLogin.jsx'
-import * as adminLater from './pages/admin/later.jsx'
+import AdminRuns from './pages/admin/AdminRuns.jsx'
+import AdminSettings from './pages/admin/AdminSettings.jsx'
 import BankCases from './pages/bank/BankCases.jsx'
 import BankDocuments from './pages/bank/BankDocuments.jsx'
 import BankFreezes from './pages/bank/BankFreezes.jsx'
@@ -34,11 +37,11 @@ export default function App() {
 
       <Route path="/admin" element={<RequireAdmin><AdminLayout /></RequireAdmin>}>
         <Route index element={<Navigate to="banks" replace />} />
-        <Route path="overview" element={<adminLater.Activity />} />
+        <Route path="overview" element={<AdminActivity />} />
         <Route path="banks" element={<AdminBanks />} />
-        <Route path="runs" element={<adminLater.Runs />} />
-        <Route path="costs" element={<adminLater.Costs />} />
-        <Route path="settings" element={<adminLater.Settings />} />
+        <Route path="runs" element={<AdminRuns />} />
+        <Route path="costs" element={<AdminCosts />} />
+        <Route path="settings" element={<AdminSettings />} />
       </Route>
 
       <Route path="/bank" element={<RequireBank><BankLayout /></RequireBank>}>
