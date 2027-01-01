@@ -2,7 +2,7 @@
 
 # Returned with every answer, so an old decision can be explained with the limits of that day.
 # Change it whenever a limit or a rule changes.
-METHOD_VERSION = "1.4"
+METHOD_VERSION = "1.5"
 
 # How unusual an amount must be (modified z-score). 3.5 is the common textbook cut-off, not tuned by us.
 UNUSUAL_SCORE = 3.5

@@ -26,6 +26,7 @@ from app.schemas import (
 )
 
 HOLDING = {"STARTING", "ACTIVE", "UNDER_REVIEW"}
+LOCKED = {"ACTIVE", "UNDER_REVIEW"}  # the money can't leave. While a freeze is only starting, it still can
 # An honest person whom the thief paid, for example for a used phone, shows these signs too.
 SIGNS_HONEST_PEOPLE_SHARE = {"NEW_SENDER", "UNUSUAL_AMOUNT", "VERY_UNUSUAL_AMOUNT", "SIM_CHANGED"}
 
@@ -70,7 +71,19 @@ def _split_payments(records: Records, transfers: list[Transfer], total: int) -> 
     return frozenset(t.ref for t in small if count[t.source] >= settings.SPLIT_MIN_PAYMENTS)
 
 
-def _flow(records: Records, reported: list[Transfer]) -> Flow:
+def _frozen_for_this_theft(records: Records, holds: list[Hold]) -> dict[str, int]:
+    """Stolen money that the bank itself shows as frozen."""
+    frozen: dict[str, int] = defaultdict(int)
+    ours = {h.freeze_id for h in holds if h.same_theft and h.freeze_id}
+    for account_id, data in records.accounts.items():
+        seen = {f.freeze_id: f for f in [*data.account.freezes, *data.account.own_freezes]}
+        for freeze in seen.values():
+            if freeze.freeze_id in ours and freeze.status in LOCKED:
+                frozen[account_id] += freeze.amount
+    return frozen
+
+
+def _flow(records: Records, reported: list[Transfer], holds: list[Hold]) -> Flow:
     if not reported:
         return Flow([], {rule: Trace() for rule in RULES}, 0)
     start = min(t.at for t in reported)
@@ -91,7 +104,19 @@ def _flow(records: Records, reported: list[Transfer]) -> Flow:
     def opening(account_id: str) -> int:
         return records.opening_balance(account_id, start)
 
-    traces = {rule: trace(ordered, opening, refs, rule, is_everyday_payment) for rule in RULES}
+    frozen = _frozen_for_this_theft(records, holds)
+
+    def follow(rule: Rule) -> Trace:
+        first = trace(ordered, opening, refs, rule, is_everyday_payment)
+        if not frozen:
+            return first
+        arrived: dict[str, float] = defaultdict(float)
+        for t in ordered:
+            arrived[t.target] += first.carried.get(t.ref, 0)
+        may_leave = {a: max(0, arrived[a] - amount) for a, amount in frozen.items()}
+        return trace(ordered, opening, refs, rule, is_everyday_payment, may_leave)
+
+    traces = {rule: follow(rule) for rule in RULES}
     carrying = [t for t in ordered if t.ref in traces["stolen_first"].carried]
     return Flow(carrying, traces, total, split)
 
@@ -226,7 +251,7 @@ def analyze(request: AnalyzeRequest) -> AnalyzeResponse:
     records = Records(request)
     refs = list(dict.fromkeys(request.reported))
     reported = [t for ref in refs if (t := records.find(ref))]
-    flow = _flow(records, reported)
+    flow = _flow(records, reported, request.holds)
 
     problems = [Problem(code="TRANSFER_UNKNOWN", ref=ref, text="This transfer is not in the records sent.")
                 for ref in dict.fromkeys([*refs, *request.assess]) if records.find(ref) is None]

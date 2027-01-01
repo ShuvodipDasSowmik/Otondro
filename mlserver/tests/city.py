@@ -48,7 +48,8 @@ class City:
         months = [{"month": f"2026-{m:02}", "in": info.get("month_in", 10000), "out": 9000,
                    "count": info.get("month_count", 3)} for m in (9, 10, 11, 12)]
         account = {"account_id": account_id, "type": info["type"], "monthly": months,
-                   "view": "LIMITED" if info["limited"] else "FULL", "phone": "01XXX-555555"}
+                   "view": "LIMITED" if info["limited"] else "FULL", "phone": "01XXX-555555",
+                   "own_freezes": info.get("freezes", []) if info["limited"] else []}
         if not info["limited"]:
             account |= {"balance": info["own"] + tonight, "freezes": info.get("freezes", []),
                         "sim_changed": info.get("sim_changed"), "opened": info.get("opened")}

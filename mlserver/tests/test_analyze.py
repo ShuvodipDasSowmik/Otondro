@@ -61,6 +61,42 @@ def test_holds_lower_the_limit_and_are_counted_once():
     assert account(city.call([ref], holds=[hold, other]), "NB-3")["freezeLimit"] == 9000
 
 
+def _frozen_then_cash(status="ACTIVE", same_theft=True, limited=False):
+    """25,000 stolen Taka is frozen in NB-3, and then the owner takes out 2,000."""
+    city, ref = theft()
+    if limited:
+        city.accounts["NB-3"]["limited"] = True
+    city.accounts["NB-3"]["freezes"] = [{"freeze_id": "FZ-1", "amount": 25000, "status": status}]
+    city.move("NB-3", "CASH", 2000, 30)
+    hold = {"accountId": "NB-3", "amount": 25000, "freezeId": "FZ-1", "sameTheft": same_theft}
+    return city.call([ref], holds=[hold])
+
+
+def test_frozen_money_cannot_leave():
+    result = _frozen_then_cash()
+    assert account(result, "NB-3")["stolenLeft"] == 25000
+    assert result["theft"]["cashedOut"] == 15000  # only what was taken before
+
+
+def test_money_can_still_leave_without_an_active_freeze_of_this_theft():
+    for result in (_frozen_then_cash(status="STARTING"), _frozen_then_cash(status="LAPSED"),
+                   _frozen_then_cash(same_theft=False)):
+        assert account(result, "NB-3")["stolenLeft"] == 23000
+
+
+def test_frozen_money_cannot_leave_a_bank_that_is_not_connected():
+    assert account(_frozen_then_cash(limited=True), "NB-3")["stolenLeft"] == 25000
+
+
+def test_money_that_left_before_the_freeze_is_still_followed():
+    city, ref = theft()
+    city.accounts["BC-2"]["freezes"] = [{"freeze_id": "FZ-2", "amount": 15000, "status": "ACTIVE"}]
+    city.moves = [m for m in city.moves if m["to_account"] != "CASH"]
+    city.move("BC-2", "CASH", 500, 20)
+    result = city.call([ref], holds=[{"accountId": "BC-2", "amount": 15000, "freezeId": "FZ-2", "sameTheft": True}])
+    assert (account(result, "BC-2")["stolenLeft"], account(result, "NB-3")["stolenLeft"]) == (15000, 25000)
+
+
 def test_honest_shop_is_never_offered_for_a_freeze():
     city = City()
     city.open("BC-1", own=60000, history=[30000, 30000, 30000])
