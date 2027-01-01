@@ -43,6 +43,7 @@ class Flow:
     traces: dict[Rule, Trace]
     total: int
     split: frozenset[str] = frozenset()  # small payments that together split the theft into parts
+    reported: frozenset[str] = frozenset()
 
     @property
     def main(self) -> Trace:
@@ -57,10 +58,13 @@ class Flow:
     def worth_following(self, amount: float) -> bool:
         return _worth_following(amount, self.total)
 
+    def always_counts(self, t: Transfer) -> bool:
+        """However small: the victim named it, or it is one part of a split theft."""
+        return t.ref in self.reported or t.ref in self.split
+
     def reaches(self, account_id: str) -> bool:
         """Did enough stolen money arrive here to look at the account?"""
-        return self.worth_following(self.received(account_id)) or any(
-            t.ref in self.split for t in self.into(account_id))
+        return self.worth_following(self.received(account_id)) or any(map(self.always_counts, self.into(account_id)))
 
 
 def _split_payments(records: Records, transfers: list[Transfer], total: int) -> frozenset[str]:
@@ -118,7 +122,7 @@ def _flow(records: Records, reported: list[Transfer], holds: list[Hold]) -> Flow
 
     traces = {rule: follow(rule) for rule in RULES}
     carrying = [t for t in ordered if t.ref in traces["stolen_first"].carried]
-    return Flow(carrying, traces, total, split)
+    return Flow(carrying, traces, total, split, frozenset(refs))
 
 
 def _combine(judgements: list[Judgement]) -> Judgement:
@@ -211,7 +215,7 @@ def _account_result(records: Records, flow: Flow, holds: list[Hold], account_id:
     elif judged.shop == "yes":
         trail = "SHOP"
     else:
-        holds_a_part = left[0] > 0 and any(p.ref in flow.split for p in payments)
+        holds_a_part = left[0] > 0 and any(map(flow.always_counts, payments))
         trail = "HELD" if flow.worth_following(left[0]) or holds_a_part else "MOVED_ON"
     return AccountResult(
         account_id=account_id, bank_id=bank_of(account_id),
@@ -263,7 +267,7 @@ def analyze(request: AnalyzeRequest) -> AnalyzeResponse:
     hidden: dict[str, set[str]] = defaultdict(set)  # account -> its transfers with a hidden other side
     for t in flow.transfers:
         if is_hidden(t.target):
-            if flow.worth_following(flow.main.carried[t.ref]) or t.ref in flow.split:
+            if flow.worth_following(flow.main.carried[t.ref]) or flow.always_counts(t):
                 hidden[t.source].add(t.ref)
         elif t.target != CASH:
             received[t.target] += flow.main.carried[t.ref]
