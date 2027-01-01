@@ -91,9 +91,32 @@ A case concerns a bank when the bank is in `cases.banks`. Default: cases of the 
 ```
 `links` (O1): one entry per shared account and case. When the other case does not involve this bank, everything except `accountId` and `reason` is null. `hops[].otherCases`: how many linked cases reach the account in `to`.
 
-`steps[].data` keys (the pipeline writes them, the CaseDetail screen reads them): `factorsFor`, `factorsAgainst`, `unsureAbout` (arrays of strings: render "Why this decision"), `blocked: true` + `action` + `reason` (a blocked AI proposal; title starts "AI proposed"), `injection` or `givesOrders` (text that tried to instruct the system), `correction` (`{ id, reason, matchedOn: [string] }`: an officer correction applied), `attachments` (files of a caller answer), `bankId` (the bank the step is about; used for redaction).
+`steps[].data` keys (the pipeline writes them, the CaseDetail screen reads them): `factorsFor`, `factorsAgainst`, `unsureAbout` (arrays of strings: render "Why this decision"), `blocked: true` + `action` + `reason` (a blocked AI proposal; title starts "AI proposed"), `injection` or `givesOrders` (text that tried to instruct the system), `correction` (`{ id, reason, effect: "CAUTION|URGENCY|NOTE|null", matchedOn: [string], conflict: bool }`: an officer correction of a similar case, see "Officer corrections"; the step has `bankId`, so other banks don't see it), `attachments` (files of a caller answer), `bankId` (the bank the step is about; used for redaction).
 
 Cross-bank rule (R40): a bank sees everything about its own customers and accounts; for another bank's customers the server replaces `customerName` with the bank name ("Doel Wallet customer") and masks account ids to the bank prefix + last 2 characters (`DW-••90`) unless the account is at the viewing bank; `visibility` says what was hidden and why. `trail` comes from `cases.investigation` (written by the pipeline); `null` until it exists.
+
+### Officer corrections (O3)
+An officer reviews an **AI decision step** (`actor: "ai"` with `data.factorsFor`). Nothing ever waits for a review.
+Bank routes: `requireAuth → requireRole('bank_officer') → requireBankAccess`, scope = `req.auth.bankId`. Admins don't review.
+A decision is **about a bank** when the case concerns it (`cases.banks`) and: the step's `data.bankId` is that bank; or, for a step without `bankId`, the bank holds a traced or frozen account of the case, or its customer reported the case.
+
+| Method | Path | Auth | Request | Response |
+|---|---|---|---|---|
+| PUT | `/api/bank/cases/:id/steps/:stepId/review` | officer | `{ "verdict": "CORRECT" }` or `{ "verdict": "WRONG", "reasonCode", "shouldHave", "note"? (max 500) }` | `{ "review": Review, "correction": BankCorrection \| null }`. One review per decision step, a new one replaces it |
+| GET | `/api/bank/corrections` | officer | none | `{ "corrections": [BankCorrection] }`: own bank's "wrong" reviews, newest first |
+| GET | `/api/bank/reviews/summary` | officer | none | `{ "bankId", ...Counts, "targets": Targets }` (all runs) |
+| GET | `/api/admin/reviews/summary` | admin | none | `{ "totals": Counts, "banks": [{ "bankId", "name", ...Counts }], "targets": Targets }` (all runs) |
+
+- `reasonCode`: `SHOULD_NOT_FREEZE`, `WRONG_ACCOUNT`, `WRONG_AMOUNT`, `MISSED_FREEZE`, `TOO_SLOW`, `WRONG_RELEASE`, `WRONG_REFUSAL`, `WRONG_DOCUMENT`, `WRONG_OUTCOME`.
+- `shouldHave`: `FREEZE`, `TEMPORARY_FREEZE`, `ASK_PROOF`, `WATCH`, `RELEASE`, `KEEP_FREEZE`, `CLOSE`, `OTHER`.
+- `Review`: `{ "verdict": "CORRECT|WRONG|null", "reasonCode": string|null, "shouldHave": string|null, "note": string|null, "reviewable": bool }`. `GET /api/bank/cases/:id` adds `review` to every decision step (`steps[].review`); other steps have no `review`. `reviewable: false`: not about this bank, already reviewed by another bank, or the database is not migrated.
+- `BankCorrection`: `{ "id", "caseId", "cityCaseId", "runId", "caseTitle", "stepId": int|null, "decision": "FREEZE", "reasonCode", "shouldHave", "note": string|null, "reason": string, "effect": "CAUTION|URGENCY|NOTE", "documentId": string|null, "appliedCount": int, "stale": bool, "createdAt" }`
+- `Counts`: `{ "decisions": int, "reviewed": int, "correct": int, "wrong": int, "notReviewed": int, "wrongByReason": { "<reasonCode>": int }, "appliedCount": int, "staleCount": int }`. `notReviewed` is never counted as correct. `appliedCount`: how often corrections were applied to cases.
+- `Targets`: `{ "reviewed": 738, "wrong": 185, "label": "planning estimate, not a guarantee" }` (env `REVIEW_TARGET_REVIEWED`, `REVIEW_TARGET_WRONG`).
+- Errors: `400 VALIDATION`, `404 NOT_FOUND` (also for a decision that is not about this bank), `409 ALREADY_REVIEWED` (another bank reviewed this decision), `503 MIGRATION_PENDING` (migration 004 not applied).
+- Officers should not name people: phone numbers, account ids and the callers' names are masked in `note`.
+
+**What a correction does** (`pipeline/corrections.js`, code only, no LLM): before a later decision of the same bank, same kind of case and same decision family, its pattern (document, scam type, involvement, signs, amount band, evidence kinds) is compared; at 60% or more it applies. `CAUTION` (`SHOULD_NOT_FREEZE`, `WRONG_ACCOUNT`, `WRONG_RELEASE`): the verdict is at most unsure. `URGENCY` (`MISSED_FREEZE`, `TOO_SLOW`, `WRONG_REFUSAL`): the case is flagged `urgent`, the account watched, missing proof asked at once, and an unsure case gets the temporary (reversible) step. `NOTE` (the rest): shown only. Contradicting matches change nothing and mark the decision unsure. Every action still passes `checkPlan` and the bank's rules. A correction whose document is no longer current is ignored.
 
 ### Internal service interfaces (server only, used by the event engine)
 - `readPdf(buffer, { runPk?, caseId?, purpose })` → `{ text, fields: { transferRefs, accounts, amounts, dates }, via: "pdf_text_layer" | "tesseract" | "llm", confidence, pages, language, costUsd, cached }` (order: cache → text layer → Tesseract → Gemini; see README) (`server/src/services/pdfText.js`)
@@ -101,6 +124,7 @@ Cross-bank rule (R40): a bank sees everything about its own customers and accoun
 - `applyRuleChange(runPk, ruleChangeEvent)` → `{ documentId, withdrawn, freezesUnderReview }` (`bankRules.js`)
 - `generateJson({ tier, system, parts, schema, jsonSchema, stage, runPk?, caseId? })` → `{ data, usage: { tokensIn, tokensOut, usd, model, latencyMs } }` (data zod-validated, cost logged; `server/src/services/llm.js`)
 - **Case pipeline interface** (`server/src/services/pipeline/types.js`, plan `docs/plans/M-case-pipeline.md`): Part A `buildCaseFile(caseId)` → `CaseFile`; Part B `decide(CaseFile)` → `Plan`, `executePlan(CaseFile, Plan)`, `answerMessage(event, ctx, reading)`, `renderTemplate(outcome, language, values)`. Handlers registered in `pipeline/index.js` when `PIPELINE=on`.
+- `CaseFile.corrections[]` (additive): `{ id, reason, kind, matchedOn, effect?, documentId?, bankId?, conflict? }`. `Plan` (additive): `corrections?` (the same items, applied by `executePlan`) and `urgent?: true`.
 - All city calls go through `cityClient.js`, which throttles to < 10 requests/second (the city answers `SLOW_DOWN` above that).
 
 ## Byte City event API (public, not under `/api`)
@@ -244,7 +268,7 @@ Request: `{ "current": Fingerprint, "corrections": [{ "id", "fingerprint": Finge
 Response: `{ "methodVersion", "matches": [{ "id", "similarity": 0.84, "matchedOn": ["a steady shop", "a similar amount"] }] }`: at most 2, best first.
 - Same decision and case kind only. Two cases are alike only if something that stands out is present in **both**. When nothing stands out, no correction is returned.
 - **Server side, for Part B:** `services/correctionMatch.js` has `similarCorrections(caseFile, decision)`, with the result of `findSimilarCorrections`, so `pipeline/corrections.js` can simply call it. It also has `fingerprintOf(caseFile, decision, accountId)` to save in `corrections.fingerprint`.
-- The officer's reason is never sent to the ML service. It can reach another bank's case, so the corrections page should ask officers not to name people or accounts.
+- The officer's reason is never sent to the ML service. The pipeline passes `{ bankId, ids }`, so only corrections of the deciding bank are compared, and uses the answer as a bonus to its own field matching (`pipeline/corrections.js`).
 
 ### POST /link-cases: cases with different victims and the same criminal account (O1)
 Request: `{ "cases": [{ "caseId", "victimAccounts": [], "accounts": [{ "accountId", "involvement", "shop", "isAgent": false }] }] }`, with `accounts` from `/analyze`.

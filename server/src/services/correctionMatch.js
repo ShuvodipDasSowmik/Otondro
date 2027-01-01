@@ -24,12 +24,14 @@ export function fingerprintOf(caseFile, decision, accountId) {
 
 // Same result shape as findSimilarCorrections in pipeline/corrections.js. Looks at all banks: a lesson from one
 // helps the others, so the officer's reason must not name people.
-export async function similarCorrections(caseFile, decision) {
+// `bankId` and `ids` compare only those corrections (the pipeline passes the deciding bank's own).
+export async function similarCorrections(caseFile, decision, { bankId = null, ids = null } = {}) {
   const { rows } = await query(
     `SELECT id, kind, reason, fingerprint FROM corrections
      WHERE fingerprint->>'decision' = $1 AND fingerprint->>'caseKind' = $2
+       AND ($3::text IS NULL OR bank_id = $3) AND ($4::uuid[] IS NULL OR id = ANY($4::uuid[]))
      ORDER BY created_at DESC LIMIT 500`,
-    [decision, caseFile.kind],
+    [decision, caseFile.kind, bankId, ids],
   );
   if (!rows.length) return [];
   const { matches } = await askMl('/similar-corrections', answerSchema, {

@@ -4,6 +4,7 @@ import { requireAuth, requireBankAccess, requireRole } from '../middleware/auth.
 import { HttpError } from '../middleware/errors.js';
 import { apiLimit } from '../middleware/rateLimit.js';
 import * as portal from '../services/bankPortal.js';
+import * as reviews from '../services/reviews.js';
 
 const router = Router();
 // Per route, not router.use: this router sits on /api/bank next to /api/bank/documents.
@@ -36,7 +37,26 @@ router.get('/cases', officer, async (req, res) => {
 });
 
 router.get('/cases/:id', officer, async (req, res) => {
-  res.json(found(await portal.getCase(req.auth.bankId, idParam(req, 'Case')), 'Case'));
+  const id = idParam(req, 'Case');
+  const view = found(await portal.getCase(req.auth.bankId, id), 'Case');
+  res.json(await reviews.withReviews(req.auth.bankId, id, view));
+});
+
+// ---------- Officer corrections (O3) ----------
+
+router.put('/cases/:id/steps/:stepId/review', officer, async (req, res) => {
+  const id = idParam(req, 'Case');
+  const stepId = found(z.coerce.number().int().positive().safeParse(req.params.stepId).data, 'Decision');
+  const body = reviews.reviewBody.parse(req.body ?? {});
+  res.json(await reviews.saveReview({ bankId: req.auth.bankId, officerId: req.auth.userId, caseId: id, stepId, ...body }));
+});
+
+router.get('/corrections', officer, async (req, res) => {
+  res.json({ corrections: await reviews.listCorrections(req.auth.bankId) });
+});
+
+router.get('/reviews/summary', officer, async (req, res) => {
+  res.json(await reviews.bankSummary(req.auth.bankId));
 });
 
 router.get('/freezes', officer, async (req, res) => {

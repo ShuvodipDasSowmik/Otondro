@@ -2,9 +2,10 @@
 // checkPlan is code only: no AI answer can freeze or release money without passing it.
 import { query } from '../../db.js';
 import { applyRuleChange } from '../bankRules.js';
-import { addStep, recordDecision } from '../caseRecords.js';
+import { addStep, recordDecision, updateCase } from '../caseRecords.js';
 import { bankOfAccount, closeCase, startAction } from '../cityActions.js';
 import { maskText } from '../phoneMask.js';
+import { recordInfluence } from './corrections.js';
 import { advanceCase } from './orchestrator.js';
 import { clearRuleSheets } from './ruleSheet.js';
 import { RENEW_BEFORE_MINUTES } from './types.js';
@@ -335,6 +336,9 @@ export async function executePlan(caseFile, plan, blocked = []) {
   const { caseId } = caseFile;
   const account = plan.actions.map((a) => a.action.account_id).find(Boolean);
   await recordIfChanged(caseId, plan.decision, (account && bankOf(caseFile, account)) || undefined);
+  for (const match of plan.corrections ?? []) await recordInfluence(caseId, match); // O3
+  const flags = [plan.urgent && 'urgent', plan.corrections?.some((c) => c.conflict) && 'unsure'].filter(Boolean);
+  if (flags.length) await updateCase(caseId, { addFlags: flags });
   for (const item of blocked) await recordBlocked(caseFile, item);
 
   const ordered = [...plan.actions].sort((a, b) => (ORDER[a.action.type] ?? 3) - (ORDER[b.action.type] ?? 3));

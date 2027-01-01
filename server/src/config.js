@@ -26,6 +26,9 @@ const schema = z.object({
   GEMINI_MODEL_HEAVY: z.string().default(''),
   GEMINI_PRICES_JSON: z.string().default(''), // {"<model id>": {"in": 0.1, "out": 0.4}}, USD per 1M tokens
   PIPELINE: z.enum(['on', 'off']).default('off'), // case pipeline AI handlers
+  SHADOW_MODEL: z.enum(['on', 'off']).default('off'), // O3: a model that only watches decisions
+  REVIEW_TARGET_REVIEWED: z.coerce.number().int().positive().default(738), // O3 planning estimates
+  REVIEW_TARGET_WRONG: z.coerce.number().int().positive().default(185),
 });
 
 // Empty values count as unset so defaults apply.
