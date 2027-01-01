@@ -41,6 +41,17 @@ Error shape (all services): `{ "error": { "message": string, "code"?: string } }
 
 Middleware for later bank routes: `requireAuth` → `requireRole('bank_officer')` → `requireBankAccess` (403 unless `access = full`; sets `req.auth.bankId` from the DB row). Bank-scoped queries use only `req.auth.bankId`.
 
+### Admin monitoring (F17): activity, runs, costs, settings
+All routes: `requireAuth → requireRole('admin')`. Run filter `?run=` = most recent run excluding `R-0` by default, `all`, or a run id.
+
+| Method | Path | Request | Response |
+|---|---|---|---|
+| GET | `/api/admin/activity` | `?run=&limit=50` | `{ "runId", "feed": [{ "id", "at", "cityAt", "runId", "caseId", "cityCaseId", "banks": [string], "actor", "title", "result" }], "openFailures": [{ "id", "kind", "bankId", "detail", "cityAt", "since", "runId", "caseId" }], "recentFailures": [ ...same + "recovered", "recoveredAt" ] }`: newest steps across all banks (R30), what failed |
+| GET | `/api/admin/runs` | none | `{ "active": { "runId", "source", "status", "cityClock", "endsAt", "secondsPerMinute", "eventsReceived", "eventsDone", "eventsQueued", "queueLagSeconds" } \| null, "runs": [{ "runId", "source", "status", "startsAt", "endsAt", "secondsPerMinute", "events", "eventsDone", "eventsFailed", "cases", "openCases", "failures", "costUsd", "createdAt" }] }` |
+| GET | `/api/admin/costs` | `?run=` | `{ "runId", "totals": { "run": usd, "allRuns": usd, "calls": int }, "byStage": [{ "stage", "calls", "tokensIn", "tokensOut", "usd", "share" }], "byModel": [{ "model", "calls", "usd" }], "byCase": [{ "caseId", "cityCaseId", "title", "runId", "calls", "tokensIn", "tokensOut", "usd" }], "withoutLlmShare": number }`: R31. `withoutLlmShare` = share of case steps that needed no LLM call, estimated as `1 - (llm_calls in the run / case_steps in the run)` kept in 0..1; `0` when there are no case steps |
+| GET | `/api/admin/settings` | none | `{ "cityUrl", "citySource", "keyLast4", "pipeline": "on\|off", "models": { "light", "medium", "heavy" }, "ocrLocal": "on\|off" }` (never the full key) |
+| POST | `/api/admin/settings/test-city` | none | `{ "ok": bool, "ms": int, "documents": int \| null, "error": string \| null }`: calls `GET {CITY_URL}/v1/documents?limit=1` with our key (R46) |
+
 ### Bank documents (module: bank rules, `docs/plans/M-bank-rules.md`)
 `DocumentSummary`: `{ "id": "BC-M03", "title", "issuer", "bankId": "BCB" | null, "appliesToAll": bool, "docType": "circular|manual|notice|other", "language": "en|bn|mixed", "issued", "effective", "replaces": string | null, "status": "current|replaced|withdrawn|off_topic|unprepared", "fraudRelated": bool | null, "topics": [string], "summary": string | null, "extractedVia": "text|pdf_text_layer|tesseract|llm" | null, "ruleCount": int, "usedInDecisions": int }`
 `RuleCard`: `{ "id", "documentId", "topic", "action", "channel", "conditions": {}, "evidenceRequired": [string], "amountMax": int | null, "approvalAbove": int | null, "timeWindow": string | null, "quote", "summary" }`
