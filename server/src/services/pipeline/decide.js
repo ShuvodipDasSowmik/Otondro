@@ -210,7 +210,13 @@ function closeAtRunEnd(file, plan) {
     const released = file.freezes.some((f) => f.freezeId === file.releaseTarget?.freezeId && f.status === 'RELEASED');
     return closeWith(file, plan, released ? 'RELEASED' : 'RELEASE_REFUSED', why, file.releaseTarget?.amount ?? 0);
   }
-  if (file.kind !== 'THEFT' || file.stolenTotal === 0) return closeWith(file, plan, 'REJECTED', why);
+  if (file.kind !== 'THEFT') return closeWith(file, plan, 'REJECTED', why);
+  // A theft report still open here was never judged "not a theft" (that closes earlier as REJECTED).
+  // If the money couldn't be traced in time, the honest outcome is LOST, not a refusal of the report.
+  if (file.stolenTotal === 0) {
+    plan.unsureAbout = [...new Set([...(plan.unsureAbout ?? []), 'The money could not be traced before the run ended.'])];
+    return closeWith(file, plan, 'LOST', 'The run is ending and the money could not be traced in time, so nothing could be frozen.');
+  }
   return closeTheft(file, plan, heldFreezes(file, true), why);
 }
 
