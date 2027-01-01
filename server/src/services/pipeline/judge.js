@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db.js';
 import { generateJson } from '../llm.js';
+import { otherTheftsAt } from './types.js';
 
 export const LIMITS = { confidence: 0.75, largeAmount: 100_000, budgetUsd: 0.02 };
 
@@ -20,6 +21,7 @@ Officer corrections of similar cases are guidance: weigh them, and list in usedC
 factorsFor and factorsAgainst support or oppose the first verdict of the mode (THEFT or RELEASE). Keep each under 15 words, at most 4 per list.
 unsureAbout: only open questions whose answer could change your verdict. Otherwise an empty list.
 mode "release" with ownsAccount false: RELEASE only if their RECENT_ACTIVITY answer fits recentTransfers.
+otherTheftsReachedIt: so many thefts of other cases sent stolen money to this account. Strong evidence that it is used for theft (supports THEFT, opposes RELEASE), but its owner can still be honest.
 confidence is how sure you are of your verdict, from 0 to 1.`;
 
 const VERDICTS = { theft: ['THEFT', 'NOT_THEFT', 'UNSURE'], release: ['RELEASE', 'KEEP', 'UNSURE'] };
@@ -53,9 +55,12 @@ export function factSheet(file, mode, corrections = []) {
       stolenArrived: h.stolenArrived,
       stillHere: h.stillHere,
       risk: h.risk,
+      otherTheftsReachedIt: otherTheftsAt(file, h.accountId) || undefined,
     })),
     cashedOut: file.cashedOut,
-    releaseTarget: target && { amount: target.amount, facts: target.facts },
+    releaseTarget: target && {
+      amount: target.amount, facts: target.facts, otherTheftsReachedIt: otherTheftsAt(file, target.accountId) || undefined,
+    },
     evidence: file.evidence.map((e) => ({
       kind: e.kind,
       info: e.info ?? undefined,

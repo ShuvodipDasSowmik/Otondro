@@ -119,7 +119,7 @@ export function redactCaseView(view, { bankId, banks, people = [] }) {
     messages: view.messages.map(r.message),
     freezes: view.freezes.map(r.freeze),
     trail: view.trail && { hops: view.trail.hops.map((h) => ({ ...h, from: r.text(h.from), to: r.text(h.to) })) },
-    links: view.links.map((l) => ({ ...l, accountId: r.text(l.accountId), reason: r.text(l.reason) })),
+    links: view.links.map((l) => ({ ...l, accountId: r.text(l.accountId), reason: r.text(l.reason), title: r.text(l.title) })),
   };
   return { ...out, visibility: r.visibility(moneyPassedHere) };
 }
@@ -151,6 +151,10 @@ export function buildTrail(investigation, freezes, banks) {
     })),
   };
 }
+
+// How many other cases lead to the same account (O1).
+const withShared = (trail, links) =>
+  trail && { hops: trail.hops.map((h) => ({ ...h, otherCases: links.filter((l) => l.accountId === h.to).length })) };
 
 const ownersOf = (investigation) =>
   (investigation?.trail?.holders ?? investigation?.holders ?? []).map((h) => ({ name: h.owner, bankId: h.bankId }));
@@ -258,9 +262,13 @@ export async function getCase(bankId, caseId) {
     ),
     query(`SELECT ${FREEZE_COLUMNS} FROM freezes f WHERE f.case_id = $1 ORDER BY f.created_at`, [caseId]),
     query(
-      `SELECT case_b AS "caseId", account_id AS "accountId", reason FROM case_links WHERE case_a = $1
-       UNION ALL SELECT case_a, account_id, reason FROM case_links WHERE case_b = $1`,
-      [caseId],
+      // Of a case that doesn't concern this bank, the officer learns only that it exists.
+      `SELECT l.account_id AS "accountId", l.reason, o.id AS "caseId", o.city_case_id AS "cityCaseId", o.title, o.kind,
+         o.status, o.outcome, o.amount_at_stake AS "amountAtStake"
+       FROM case_links l
+       LEFT JOIN cases o ON o.id = CASE WHEN l.case_a = $1 THEN l.case_b ELSE l.case_a END AND o.banks @> ARRAY[$2]::text[]
+       WHERE $1 IN (l.case_a, l.case_b) ORDER BY l.account_id, o.created_at`,
+      [caseId, bankId],
     ),
     allBanks(),
   ]);
@@ -271,7 +279,7 @@ export async function getCase(bankId, caseId) {
       steps: steps.rows,
       messages: messages.rows,
       freezes: freezes.rows,
-      trail: buildTrail(investigation, freezes.rows, banks),
+      trail: withShared(buildTrail(investigation, freezes.rows, banks), links.rows),
       links: links.rows,
     },
     { bankId, banks, people: ownersOf(investigation) },

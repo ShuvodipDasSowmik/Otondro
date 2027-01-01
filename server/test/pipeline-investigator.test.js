@@ -145,7 +145,7 @@ test('two victims of one thief: two cases, connected', async () => {
   await writes('b', '30 hajar', { ref: 'TX-1501', name: 'Jamal Uddin', accounts: ['DW-2'], bank: 'DOEL' });
   const rows = await casesOf(runPk);
   assert.equal(rows.length, 2);
-  assert.deepEqual((await buildCaseFile(rows[0].id)).linkedCases, [{ caseId: rows[1].id, accountId: 'NB-3' }]);
+  assert.deepEqual((await buildCaseFile(rows[0].id)).linkedCases, [{ caseId: rows[1].id, accountId: 'NB-3', kind: 'THEFT', outcome: null }]);
   assert.ok(rows.every((c) => c.flags.includes('linked')));
 });
 
@@ -346,4 +346,52 @@ test('stopped while a message joined a case: its facts are not lost', async () =
   const { rows } = await query(`SELECT payload FROM events WHERE run_pk = $1 AND n = 2`, [runPk]);
   await intakeMessage(rows[0].payload, { runPk, runId, caseId });
   assert.equal((await buildCaseFile(caseId)).stolenTotal, 85000);
+});
+
+// ---------- Linked cases (O1) ----------
+
+const second = (text, ref) => writes('b', text, { ref, name: 'Jamal Uddin', accounts: ['DW-2'], bank: 'DOEL' });
+const linksOf = async (row) => (await buildCaseFile(row.id)).linkedCases.map((l) => [l.caseId, l.accountId]);
+
+test('the owner of an account with stolen money asks for a release: connected with the theft', async () => {
+  addAccount(city, 'NB-3', { freezes: [{ freeze_id: 'FZ-77', amount: 30000, status: 'ACTIVE', account_id: 'NB-3' }] });
+  pay(city, 'TX-2700', 'BC-1', 'NB-3', 30000, 1);
+  await writes('a', '30 hajar taka nai', { ref: 'TX-2700' });
+  readings.set('amar taka charen', { intents: ['RELEASE'] });
+  await writes('b', 'amar taka charen', { name: 'Kamal', accounts: ['NB-3'], bank: 'NEON' });
+  const [theft, release] = await casesOf(runPk);
+  assert.equal(release.kind, 'RELEASE_REQUEST');
+  assert.deepEqual(await linksOf(release), [[theft.id, 'NB-3']]);
+  assert.deepEqual(await linksOf(theft), [[release.id, 'NB-3']]);
+  const { rows } = await query(`SELECT case_id, detail FROM case_steps WHERE case_id = ANY($1) AND title = 'Connected with another case'`, [[theft.id, release.id]]);
+  assert.equal(rows.length, 2);
+  assert.match(rows[0].detail, /asks us to release money/);
+});
+
+test('a payment that becomes known later still connects the case', async () => {
+  pay(city, 'TX-2800', 'BC-1', 'NB-3', 30000, 1);
+  await writes('a', '30 hajar taka nai', { ref: 'TX-2800' });
+  await second('amar taka nai', null);
+  const [first, later] = await casesOf(runPk);
+  assert.deepEqual(await linksOf(first), []);
+  pay(city, 'TX-2801', 'DW-2', 'NB-3', 12000, 5);
+  forgetRecords(later.id);
+  await send({ kind: 'CALLER_UPDATE', message_id: `${runId}-b`, info: 'TRANSACTION_ID', evidence_id: 'ST-1', text: 'TX-2801', attachments: [] });
+  assert.deepEqual(await linksOf(first), [[later.id, 'NB-3']]);
+});
+
+test('agents, accounts that look honest and victims connect nobody', async () => {
+  addAccount(city, 'OH-4', { type: 'AGENT' });
+  pay(city, 'TX-2900', 'BC-1', 'OH-4', 9000, 1); // an agent
+  pay(city, 'TX-2901', 'DW-2', 'OH-4', 9500, 2);
+  await writes('a', '9000 taka', { ref: 'TX-2900' });
+  await second('9500 taka', 'TX-2901');
+  for (const row of await casesOf(runPk)) assert.deepEqual(await linksOf(row), []);
+
+  pay(city, 'TX-2902', 'NB-3', 'DW-2', 7000, 3); // reached DW-2, which is the second victim's own account
+  pay(city, 'TX-2903', 'DW-2', 'DW-9', 7000, 4);
+  await writes('c', '7000 taka', { ref: 'TX-2902', name: 'Karim', accounts: ['NB-3'], bank: 'NEON' });
+  const third = (await casesOf(runPk)).at(-1);
+  assert.deepEqual((await buildCaseFile(third.id)).holders.map((h) => h.accountId), ['DW-2', 'DW-9']);
+  assert.deepEqual(await linksOf(third), []);
 });
