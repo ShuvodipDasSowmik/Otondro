@@ -9,6 +9,8 @@ export async function startFakeCity() {
     cases: new Map(), // K-1 -> { runId, messageIds, actionIds }
     actions: new Map(), // A-1 -> action
     freezes: new Map(),
+    accounts: new Map(), // id -> { account, transfers }. Empty: every account exists
+    transfers: new Map(),
     failNext: [], // { match, status, error, happens }: `happens` = the city did it, but we get an error
   };
   const posts = (type) => city.requests.filter((r) => r.method === 'POST' && r.body?.type === type);
@@ -37,7 +39,12 @@ export async function startFakeCity() {
     if (section === 'messages') return [200, { message_id: id }];
     if (section === 'freezes') return city.freezes.has(id) ? [200, city.freezes.get(id)] : [404, { error: 'FREEZE_NOT_FOUND' }];
     if (section === 'actions') return city.actions.has(id) ? [200, city.actions.get(id)] : [404, { error: 'ACTION_NOT_FOUND' }];
-    if (section === 'accounts') return [200, { account_id: id }];
+    if (section === 'accounts' && city.accounts.has(id)) {
+      const { account, transfers } = city.accounts.get(id);
+      return [200, rest === 'transfers' ? { account_id: id, transfers } : account];
+    }
+    if (section === 'accounts') return city.accounts.size ? [404, { error: 'ACCOUNT_NOT_FOUND' }] : [200, { account_id: id }];
+    if (section === 'transfers') return city.transfers.has(id) ? [200, city.transfers.get(id)] : [404, { error: 'TRANSFER_NOT_FOUND' }];
     if (section === 'cases' && !id) {
       const taken = [...city.cases].find(([, c]) => c.runId === runId && c.messageIds.some((m) => body.message_ids.includes(m)));
       if (taken) return [409, { error: 'MESSAGE_IN_CASE', case_id: taken[0] }];
