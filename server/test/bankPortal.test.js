@@ -115,3 +115,25 @@ test('queries: scope by bank and run, case detail, notices', async () => {
   assert.equal(await portal.deleteNotice('NEON', notice.id), false);
   assert.deepEqual(await portal.listNotices('NEON'), []);
 });
+
+test('a linked case shows its details only to a bank that it concerns', async () => {
+  const { rows: [{ id: runPk }] } = await query("INSERT INTO runs (city_fp, source, run_id) VALUES ('fp', 'test_runner', 'R-8') RETURNING id");
+  const add = async (ref, banks) => (await query(
+    `INSERT INTO cases (run_pk, city_case_id, title, kind, banks, amount_at_stake, investigation)
+     VALUES ($1, $2, 'Theft: 10 taka', 'THEFT', $3, 10, '{"trail":{"hops":[{"ref":"TX-1","from":"DW-0090","to":"NB-4471","amount":10}]}}') RETURNING id`,
+    [runPk, ref, banks])).rows[0].id;
+  const a = await add('K-1', ['NEON', 'DOEL']);
+  const b = await add('K-2', ['NEON', 'SKY']);
+  const [low, high] = [a, b].sort();
+  await query("INSERT INTO case_links VALUES ($1, $2, 'NB-4471', 'Stolen money of both cases reached NB-4471.')", [low, high]);
+
+  const neon = await portal.getCase('NEON', a);
+  assert.deepEqual(neon.links, [{
+    accountId: 'NB-4471', reason: 'Stolen money of both cases reached NB-4471.', caseId: b, cityCaseId: 'K-2', title: 'Theft: 10 taka',
+    kind: 'THEFT', status: 'open', outcome: null, amountAtStake: 10,
+  }]);
+  assert.equal(neon.trail.hops[0].otherCases, 1);
+  const [link] = (await portal.getCase('DOEL', a)).links;
+  assert.deepEqual([link.accountId, link.caseId, link.cityCaseId, link.title, link.amountAtStake], ['NB-••71', null, null, null, null]);
+  assert.ok(!JSON.stringify(link).includes('NB-4471'));
+});

@@ -7,6 +7,7 @@ import { cityNow } from '../cityClock.js';
 import { investigate, newRecords } from '../investigation.js';
 import { maskPhones } from '../phoneMask.js';
 import { chooseStolen } from './chooseStolen.js';
+import { linkSharedAccounts } from './linkedCases.js';
 import { withTraceLock } from './locks.js';
 
 const WATCH_MINUTES = 30; // the longest the city allows
@@ -142,6 +143,7 @@ export function toTrace({ answer, frozen, reported = [] }, records, now) {
     accounts: answer.accounts.map((a) => ({
       ...a,
       connected: records.accounts.get(a.accountId)?.account.view === 'FULL',
+      type: records.accounts.get(a.accountId)?.account.type ?? null,
       risk: riskFacts(records.accounts.get(a.accountId), a, edges, now),
     })),
     releaseTarget: frozen ? releaseTarget(frozen, answer, records.accounts.get(frozen.freeze.account_id)) : null,
@@ -252,5 +254,6 @@ export const traceCase = (caseId, { refresh = [], claims = null } = {}) =>
     if (claims) patch.claimed = { ...before.claimed, amounts };
     await saveInvestigation(caseId, patch, readAt);
     await reportTrace(caseId, trace, before.trace);
+    if (trace) await linkSharedAccounts(caseId);
     await watchHolders(caseId, trace, now);
   });

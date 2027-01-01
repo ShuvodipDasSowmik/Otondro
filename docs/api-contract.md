@@ -85,10 +85,12 @@ A case concerns a bank when the bank is in `cases.banks`. Default: cases of the 
   "steps": [{ "id", "cityAt", "actor": "event|ai|action|result|caller|officer|system", "title", "detail", "result", "evidenceIds": [string], "documentId": string|null, "confidence": number|null, "unsure": bool, "data": {} | null }],
   "messages": [{ "id", "cityMessageId", "bankId", "customerName", "language", "text", "transferRef", "attachments": [], "reply": string|null, "createdAt" }],
   "freezes": [ ...same shape as /api/bank/freezes ],
-  "trail": { "hops": [{ "ref", "from", "fromBank", "to", "toBank", "amount", "at", "frozen": bool }] } | null,
-  "links": [{ "caseId", "accountId", "reason" }],
+  "trail": { "hops": [{ "ref", "from", "fromBank", "to", "toBank", "amount", "at", "frozen": bool, "otherCases": int }] } | null,
+  "links": [{ "accountId", "reason", "caseId", "cityCaseId", "title", "kind", "status", "outcome", "amountAtStake" }],
   "visibility": { "hiddenFields": [string], "reason": string } }
 ```
+`links` (O1): one entry per shared account and case. When the other case does not involve this bank, everything except `accountId` and `reason` is null. `hops[].otherCases`: how many linked cases reach the account in `to`.
+
 `steps[].data` keys (the pipeline writes them, the CaseDetail screen reads them): `factorsFor`, `factorsAgainst`, `unsureAbout` (arrays of strings: render "Why this decision"), `blocked: true` + `action` + `reason` (a blocked AI proposal; title starts "AI proposed"), `injection` or `givesOrders` (text that tried to instruct the system), `correction` (`{ id, reason, matchedOn: [string] }`: an officer correction applied), `attachments` (files of a caller answer), `bankId` (the bank the step is about; used for redaction).
 
 Cross-bank rule (R40): a bank sees everything about its own customers and accounts; for another bank's customers the server replaces `customerName` with the bank name ("Doel Wallet customer") and masks account ids to the bank prefix + last 2 characters (`DW-••90`) unless the account is at the viewing bank; `visibility` says what was hidden and why. `trail` comes from `cases.investigation` (written by the pipeline); `null` until it exists.
@@ -143,6 +145,15 @@ onEvent('MESSAGE', async (event, ctx) => { ... })   // register once, at startup
 - Theft: `reported: ['TX-...']`. Release request: `assess: ['TX-...']`, the frozen payment. No transfer known: leave both out and read `suggestions`.
 - Throws `HttpError` 503 `ML_UNAVAILABLE` when the ML service doesn't answer twice. The failure is recorded (`ml_error`).
 
+### The same, as a case file: `services/investigationFacts.js`
+`investigateCase({ runPk, runId, caseId, callerAccounts, reported, claimed, assess })` → `{ stolenTransfers, stolenTotal, holders, cashedOut, hops, releaseFacts, suggestions, notFound, complete, methodVersion }`
+- **For Part A:** `traceCase` can save this as `cases.investigation` as it is. `holders`, `stolenTransfers`, `stolenTotal` and `cashedOut` have the `CaseFile` shape. `hops` is what the portal's money trail reads.
+- `claimed`: the amounts from the caller's message. Payments the caller didn't name are added only if the total then fits a claimed amount (within 5%).
+- `holders[].risk` has every fact of the plan, plus `involvement`, `signsOfInvolvement`, `signsOfInnocence`, `unsureAbout`, `regularIncome` and `shop`. It goes to the judge as it is.
+- Honest shops where the thief only spent money are not in `holders`, so they can't be frozen. Wallets come first.
+- `releaseFacts`: `{ traceRef, accountId, facts }` for `releaseTarget`, when `assess` names the frozen payment.
+- **For Part B (please confirm):** `riskyHolder` counts account age, SIM change, new payers and money that left fast. At the first message most thieves' accounts in `D1` to `D12` show none of these. `risk.involvement === 'likely'` could count as well.
+
 ### Record: `services/caseRecords.js`
 | Function | Use |
 |---|---|
@@ -193,9 +204,10 @@ Response `200`:
     "freezeLimit": 50000, "traceRange": { "low": 46017, "high": 50000 }, "traceSure": true,
     "involvement": "likely | unclear | unlikely", "shop": "yes | uncertain | no", "maybeHonest": true,
     "trailEnds": "HELD | MOVED_ON | SHOP | NEEDS_LOOKUP",
+    "connected": true, "facts": { "accountAgeDays", "simChangedHoursAgo", "newPayers", "movedOutWithinMinutes", "dealtBefore", "memos", "regularIncome": [{ "amount", "payer", "months", "memo" }] },
     "factorsFor": [{ "code": "NEW_SENDER", "text": "...", "evidenceIds": ["TX-6048556"] }],
     "factorsAgainst": [], "unsureAbout": ["..."], "evidenceIds": ["TX-6048556"] }],
-  "assessed": [{ "ref", "accountId", "involvement", "factorsFor", "factorsAgainst", "unsureAbout" }],
+  "assessed": [{ "ref", "accountId", "facts", "involvement", "factorsFor", "factorsAgainst", "unsureAbout" }],
   "suggestions": [{ "ref", "accountId", "to", "amount", "at", "text" }],
   "moneyMap": { "nodes": [{ "id", "bankId", "stolenLeft" }], "edges": [{ "ref", "from", "to", "amount", "stolenAmount", "at" }] },
   "problems": [{ "code": "NOT_CALLERS_ACCOUNT", "ref", "text" }] }
@@ -211,7 +223,34 @@ Response `200`:
 
 Errors: `400 VALIDATION`.
 
-**How the decision step should use it** (proposed by ML, for the owner of F11 and F12 to confirm)
+### POST /match-case: does a message belong to a case we already have? (F8)
+Send every open case of the **same run**. Nothing is stored.
+```json
+{ "message": { "callerId": "C-7", "kind": "THEFT", "victimName": "নাসিমা সুলতানা", "victimBank": "BCB",
+               "victimAccounts": [], "transfers": [], "amounts": [47000], "receivers": [] },
+  "cases": [{ "caseId": "uuid", "kind": "THEFT", "callerIds": ["C-1"], "victimName": "Nasima Sultana", "victimBank": "BCB",
+              "victimAccounts": ["BC-1"], "transfers": ["TX-1"], "amounts": [47000], "receivers": ["NB-9"] }] }
+```
+- `victim...` is the person whose money it is. If the caller writes for someone else, give that person's name and bank, and leave `victimAccounts` empty: the caller's own accounts would say "another victim".
+- `kind`: as in `cases.kind`. Names may be in Bangla or Latin letters. `receivers`: accounts that the stolen money reached. Leave out what isn't known.
+
+Response: `{ "methodVersion", "decision": "same | maybe | new", "bestCaseId": "uuid" | null, "matches": [{ "caseId", "decision", "bits", "signs": [{ "code", "text", "bits" }] }] }`
+- `same`: add the message to `bestCaseId`. `new`: open a case. `maybe`: let the LLM choose from `matches`, or open a new case. Joining can't be undone.
+- Belonging to a case gives **no right to hear about it**. Tell a caller who doesn't own the account only what `CN-02` allows.
+
+### POST /similar-corrections: which officer corrections are about a case like this one? (O3)
+Request: `{ "current": Fingerprint, "corrections": [{ "id", "fingerprint": Fingerprint }] }`
+`Fingerprint`: `{ "decision": "FREEZE", "caseKind": "THEFT", "bankId", "amount", "facts" }`, with `facts` = `holders[].risk`, or `releaseTarget.facts` for a release.
+Response: `{ "methodVersion", "matches": [{ "id", "similarity": 0.84, "matchedOn": ["a steady shop", "a similar amount"] }] }`: at most 2, best first.
+- Same decision and case kind only. Two cases are alike only if something that stands out is present in **both**. When nothing stands out, no correction is returned.
+- **Server side, for Part B:** `services/correctionMatch.js` has `similarCorrections(caseFile, decision)`, with the result of `findSimilarCorrections`, so `pipeline/corrections.js` can simply call it. It also has `fingerprintOf(caseFile, decision, accountId)` to save in `corrections.fingerprint`.
+- The officer's reason is never sent to the ML service. It can reach another bank's case, so the corrections page should ask officers not to name people or accounts.
+
+### POST /link-cases: cases with different victims and the same criminal account (O1)
+Request: `{ "cases": [{ "caseId", "victimAccounts": [], "accounts": [{ "accountId", "involvement", "shop", "isAgent": false }] }] }`, with `accounts` from `/analyze`.
+Response: `{ "links": [{ "caseA", "caseB", "accountId", "reason" }] }`, which fits `case_links`. Honest shops, agents and victims' own accounts never link cases.
+
+**How the decision step should use `/analyze`** (proposed by ML, for the owner of F11 and F12 to confirm)
 1. Never freeze more than `freezeLimit`, and never the whole account because of `involvement`.
 2. With `maybeHonest`, still act if the evidence and the bank's rule allow it, because waiting can lose the money (`CN-02`). Record the doubt: pass `unsureAbout` to `recordDecision`.
 3. With `maybeHonest` at Neon, prefer the temporary freeze. It ends by itself unless we confirm it, so call `/analyze` again before confirming. The other banks' current documents don't offer one.

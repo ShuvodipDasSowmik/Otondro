@@ -1,17 +1,28 @@
 """Puts the parts together: trace the money, judge every account it reached, and say what is still missing."""
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import cache
 
 from app import settings
+from app.models.facts import account_facts
 from app.models.payments import Judgement, judge_payment, taka
 from app.models.suggestions import suggest
 from app.models.tracing import RULES, Rule, Trace, in_time_order, trace
 from app.records import CASH, Records, Transfer, bank_of, is_hidden
 from app.schemas import (
-    AccountResult, AnalyzeRequest, AnalyzeResponse, AssessedPayment, Edge, Factor, Hold, MoneyMap, Node, Problem,
-    Theft, TraceRange,
+    AccountResult,
+    AnalyzeRequest,
+    AnalyzeResponse,
+    AssessedPayment,
+    Edge,
+    Factor,
+    Hold,
+    MoneyMap,
+    Node,
+    Problem,
+    Theft,
+    TraceRange,
 )
 
 HOLDING = {"STARTING", "ACTIVE", "UNDER_REVIEW"}
@@ -129,6 +140,17 @@ def _behaviour(flow: Flow, account_id: str, judgements: list[Judgement], payment
     return factors
 
 
+def _moved_out(flow: Flow, account_id: str) -> datetime | None:
+    """When most of the stolen money had left the account again."""
+    left = 0.0
+    for t in flow.transfers:
+        if t.source == account_id:
+            left += flow.main.carried[t.ref]
+            if left >= settings.PASS_ON_SHARE * flow.received(account_id):
+                return t.at
+    return None
+
+
 def _freeze_limit(records: Records, flow: Flow, holds: list[Hold], account_id: str) -> int:
     """The most we may ask for: stolen money not yet held, and no more than the balance that is still free."""
     account = records.accounts[account_id].account
@@ -167,7 +189,10 @@ def _account_result(records: Records, flow: Flow, holds: list[Hold], account_id:
         holds_a_part = left[0] > 0 and any(p.ref in flow.split for p in payments)
         trail = "HELD" if flow.worth_following(left[0]) or holds_a_part else "MOVED_ON"
     return AccountResult(
-        account_id=account_id, bank_id=bank_of(account_id), received=round(flow.received(account_id)),
+        account_id=account_id, bank_id=bank_of(account_id),
+        connected=records.accounts[account_id].account.view == "FULL",
+        facts=account_facts(records.accounts[account_id], payments, records.now, _moved_out(flow, account_id)),
+        received=round(flow.received(account_id)),
         stolen_left=left[0], trace_range=TraceRange(low=min(left), high=max(left)), trace_sure=sure,
         freeze_limit=0 if judged.shop == "yes" else _freeze_limit(records, flow, holds, account_id),
         involvement=judged.involvement, shop=judged.shop, maybe_honest=maybe_honest, trail_ends=trail,
@@ -190,7 +215,9 @@ def _assess(records: Records, refs: list[str]) -> list[AssessedPayment]:
     for t in found:
         judged = judge_payment(records.accounts[t.target], t)
         results.append(AssessedPayment(
-            ref=t.ref, account_id=t.target, involvement=judged.involvement, factors_for=judged.factors_for,
+            ref=t.ref, account_id=t.target,
+            facts=account_facts(records.accounts[t.target], [t], records.now, moved_out=None),
+            involvement=judged.involvement, factors_for=judged.factors_for,
             factors_against=judged.factors_against, unsure_about=judged.unsure_about))
     return results
 

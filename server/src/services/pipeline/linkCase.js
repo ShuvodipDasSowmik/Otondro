@@ -1,6 +1,5 @@
-// F8 and O1: does a message belong to a case we have, and which cases are connected?
+// F8: does a message belong to a case we have?
 import { query } from '../../db.js';
-import { addStep, updateCase } from '../caseRecords.js';
 import { addMessageToCase, openCase } from '../cityActions.js';
 import { withRunLock } from './locks.js';
 import { saveInvestigation } from './traceMoney.js';
@@ -88,32 +87,4 @@ async function joinFacts({ id, investigation: old }, fresh) {
       ...(fresh.trace && { trace: fresh.trace }),
     }),
   });
-}
-
-// Two thefts whose money reached the same account (O1). Honest shops connect nobody.
-export async function linkSharedAccounts(caseId) {
-  const { rows } = await query(
-    `WITH mine AS (
-       SELECT c.id, c.run_pk, a->>'accountId' AS account
-       FROM cases c, jsonb_array_elements(c.investigation->'trace'->'accounts') a
-       WHERE c.id = $1 AND a->>'shop' <> 'yes'
-     ), shared AS (
-       SELECT DISTINCT o.id AS other, mine.id AS self, mine.account
-       FROM mine JOIN cases o ON o.run_pk = mine.run_pk AND o.id <> mine.id,
-         jsonb_array_elements(o.investigation->'trace'->'accounts') a
-       WHERE a->>'accountId' = mine.account
-     )
-     INSERT INTO case_links (case_a, case_b, account_id, reason)
-     SELECT LEAST(self, other), GREATEST(self, other), account, 'Stolen money of both cases reached this account' FROM shared
-     ON CONFLICT DO NOTHING RETURNING case_a, case_b, account_id`,
-    [caseId],
-  );
-  await Promise.all(rows.flatMap((link) => [link.case_a, link.case_b].flatMap((id) => [
-    updateCase(id, { addFlags: ['linked'] }),
-    addStep(id, {
-      actor: 'system', title: 'Connected with another case', evidenceIds: [link.account_id],
-      detail: `Stolen money of both cases reached ${link.account_id}.`,
-      data: { otherCase: id === link.case_a ? link.case_b : link.case_a },
-    }),
-  ])));
 }

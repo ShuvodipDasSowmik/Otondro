@@ -523,3 +523,26 @@ test('at the end of the run a freeze under review saved nothing', async () => {
   const confirming = [action('confirm:FZ-1:BK-2', 'CONFIRM_FREEZE', { freeze_id: 'FZ-1' }, 'sent')];
   assert.equal((await run(caseFile({ ...end, actions: confirming }))).close.outcome, 'RECOVERED');
 });
+
+// ---------- Linked cases (O1) ----------
+
+const linkTo = (extra = {}) => [{ caseId: 'case-2', accountId: 'BK-100', kind: 'THEFT', outcome: null, ...extra }];
+
+test('a second victim allows a temporary freeze while unsure, never a permanent one', async () => {
+  const sheets = { BK: sheet({ freeze: [entry('BK-T', { kind: 'TEMPORARY', temporaryMinutes: 30 }), entry('BK-1')] }) };
+  const unsure = { sheets, verdict: 'UNSURE', confidence: 0.4 };
+  assert.deepEqual(freezes(await run(caseFile(), unsure)), []);
+  assert.deepEqual(freezes(await run(caseFile({ linkedCases: linkTo() }), unsure)).map((a) => a.basis), ['BK-T']);
+  for (const outcome of ['REJECTED', 'DUPLICATE']) {
+    assert.deepEqual(freezes(await run(caseFile({ linkedCases: linkTo({ outcome }) }), unsure)), []);
+  }
+});
+
+test('the judge hears how many thefts reached an account, and nothing about those cases', async () => {
+  const calls = [];
+  await run(caseFile({ linkedCases: [...linkTo(), ...linkTo({ caseId: 'case-3', kind: 'RELEASE_REQUEST' })] }), { calls });
+  assert.equal(calls[0].facts.holders[0].otherTheftsReachedIt, 1);
+  assert.doesNotMatch(JSON.stringify(calls[0].facts), /case-[23]/);
+  await run({ ...releaseFile({}, 8_000), linkedCases: linkTo({ accountId: 'BK-001' }) }, { sheets: releaseSheets, verdict: 'KEEP', calls });
+  assert.equal(calls[1].facts.releaseTarget.otherTheftsReachedIt, 1);
+});

@@ -35,6 +35,9 @@ function Node({ bank, account, yours, hop, freezes }) {
           {heldAmount ? `${formatTaka(heldAmount)} ${temporary ? 'temporary' : 'frozen'}` : 'frozen'}
         </p>
       ) : null}
+      {hop?.otherCases > 0 && (
+        <p className="mt-1 flex items-center gap-1 text-sm"><Icon name="link" className="size-3.5" />Also in {hop.otherCases} other {hop.otherCases === 1 ? 'case' : 'cases'}</p>
+      )}
     </div>
   )
 }

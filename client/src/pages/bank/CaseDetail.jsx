@@ -9,6 +9,7 @@ import Tabs from '../../components/Tabs.jsx'
 import { useAuth } from '../../features/auth/AuthContext.jsx'
 import { CostChip, DecisionStamp, UncertaintyNote } from '../../features/cases/CaseParts.jsx'
 import { bnProps, caseRef, cityTime } from '../../features/cases/format.js'
+import LinkedCases from '../../features/cases/LinkedCases.jsx'
 import Messages, { Report } from '../../features/cases/Messages.jsx'
 import MoneyMap from '../../features/cases/MoneyMap.jsx'
 import Timeline from '../../features/cases/Timeline.jsx'
@@ -90,20 +91,7 @@ function Case({ caseId }) {
               <p className="mt-1 text-ink-muted">{visibility.reason}</p>
             </section>
           )}
-          {links.length > 0 && (
-            <section className={asideCard}>
-              <h2 className="font-medium flex items-center gap-2"><Icon name="link" />Linked {links.length === 1 ? 'case' : 'cases'}</h2>
-              <ul className="mt-1 space-y-1">
-                {links.map((l) => (
-                  <li key={`${l.caseId}${l.accountId}`}>
-                    <Link to={`/bank/cases/${encodeURIComponent(l.caseId)}`} className="text-primary underline">
-                      {[l.accountId, l.reason].filter(Boolean).join(' · ') || 'Open linked case'}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          <LinkedCases links={links} className={asideCard} />
         </aside>
       </div>
     </>
