@@ -1,24 +1,19 @@
+// Saves city events. The worker (eventWorker.js) handles them afterwards.
 import { config } from '../config.js';
-import { query } from '../db.js';
+import { query, withTransaction } from '../db.js';
 import { cityFingerprint } from './cityFp.js';
-import { connectBank } from './cityClient.js';
-import { maskPhones, maskText } from './phoneMask.js';
+import { maskPhones } from './phoneMask.js';
 
-const cityFp = cityFingerprint(config.CITY_URL, config.CITY_KEY);
+// Our runs: same city address and key. Another team member's runs in the same database are not ours to handle.
+export const cityFp = cityFingerprint(config.CITY_URL, config.CITY_KEY);
 
-// Kinds that need nothing beyond what happens here. The rest stay 'new' for the next module.
-const HANDLED_ON_STORE = new Set(['CONNECTION_CHECK', 'RUN_STARTED', 'RUN_ENDED']);
 const RUN_STATUS = { RUN_STARTED: 'RUNNING', RUN_ENDED: 'ENDED' };
 
-const initialStatus = (kind) => {
-  if (HANDLED_ON_STORE.has(kind)) return 'done';
-  return kind === 'BANK_JOINED' ? 'processing' : 'new';
-};
-
 // One round trip: upsert the run, insert the event. Returns null for a duplicate (run, n).
-export async function storeEvent(event) {
+async function insertEvent(event, db) {
   const started = event.kind === 'RUN_STARTED';
-  const { rows } = await query(
+  const { token, ...payload } = event; // a bank's token is a secret: it only goes to run_banks
+  const { rows } = await db.query(
     `WITH run AS (
        INSERT INTO runs (city_fp, source, run_id, status, starts_at, ends_at, seconds_per_minute, last_n, ended_at)
        VALUES ($1, $2, $3, $4::text, $5, $6, $7, $8::int, CASE WHEN $4::text = 'ENDED' THEN now() END)
@@ -31,8 +26,8 @@ export async function storeEvent(event) {
          last_n = GREATEST(runs.last_n, EXCLUDED.last_n)
        RETURNING id
      )
-     INSERT INTO events (run_pk, n, kind, city_at, payload, status, processed_at)
-     SELECT id, $8::int, $9, $10, $11::jsonb, $12::text, CASE WHEN $12::text = 'done' THEN now() END FROM run
+     INSERT INTO events (run_pk, n, kind, city_at, payload)
+     SELECT id, $8::int, $9, $10, $11::jsonb FROM run
      ON CONFLICT (run_pk, n) DO NOTHING
      RETURNING id, run_pk`,
     [
@@ -46,46 +41,42 @@ export async function storeEvent(event) {
       event.n,
       event.kind,
       event.at ?? null,
-      JSON.stringify(maskPhones(event)),
-      initialStatus(event.kind),
+      JSON.stringify(maskPhones(payload)),
     ],
   );
   return rows[0] ?? null;
 }
 
-async function joinBank(event, runPk) {
-  const { bank, token } = event;
-  if (!bank || !token) throw new Error('BANK_JOINED without bank or token');
-  await query(
-    `INSERT INTO run_banks (run_pk, bank_id, token) VALUES ($1, $2, $3)
-     ON CONFLICT (run_pk, bank_id) DO UPDATE SET token = EXCLUDED.token, connected = false, joined_at = now()`,
-    [runPk, bank, token],
+// Run ids start again at R-1 in a new city container (R6). A token is valid for one run only, so a different
+// token for the same bank means a new run. The old run keeps all its records under another fingerprint.
+async function archiveIfNewRun({ run_id: runId, bank, token }, db) {
+  const { rows } = await db.query(
+    'SELECT id, status FROM runs WHERE city_fp = $1 AND run_id = $2 FOR UPDATE',
+    [cityFp, runId],
   );
-  await connectBank(event.run_id, bank, token);
-  await query('UPDATE run_banks SET connected = true WHERE run_pk = $1 AND bank_id = $2', [runPk, bank]);
+  if (!rows[0]) return;
+  const { id, status } = rows[0];
+  const joined = await db.query('SELECT token FROM run_banks WHERE run_pk = $1 AND bank_id = $2', [id, bank]);
+  const isNewRun = joined.rows[0] ? joined.rows[0].token !== token : status === 'ENDED';
+  if (!isNewRun) return;
+  await db.query(
+    `UPDATE runs SET city_fp = city_fp || ':old:' || id, status = 'ENDED', ended_at = COALESCE(ended_at, now()) WHERE id = $1`,
+    [id],
+  );
 }
 
-// Runs after the 200 has been sent, so nothing here may throw.
-export async function processEvent(event, { id, run_pk: runPk }) {
-  if (event.kind !== 'BANK_JOINED') return;
-  try {
-    await joinBank(event, runPk);
-    await query("UPDATE events SET status = 'done', attempts = 1, processed_at = now() WHERE id = $1", [id]);
-  } catch (err) {
-    const detail = maskText(`${err.code ?? 'ERROR'}: ${err.message}`);
-    console.error(`event ${event.run_id}#${event.n} BANK_JOINED failed: ${detail}`);
-    try {
-      await query(
-        "UPDATE events SET status = 'failed', attempts = 1, error = $2, processed_at = now() WHERE id = $1",
-        [id, detail],
+export function storeEvent(event) {
+  if (event.kind !== 'BANK_JOINED') return insertEvent(event, { query });
+  return withTransaction(async (db) => {
+    await archiveIfNewRun(event, db);
+    const stored = await insertEvent(event, db);
+    if (stored) {
+      await db.query(
+        `INSERT INTO run_banks (run_pk, bank_id, token) VALUES ($1, $2, $3)
+         ON CONFLICT (run_pk, bank_id) DO UPDATE SET token = EXCLUDED.token, connected = false, joined_at = now()`,
+        [stored.run_pk, event.bank, event.token],
       );
-      await query(
-        `INSERT INTO failures (run_pk, kind, bank_id, detail, city_at)
-         VALUES ($1, $2, (SELECT id FROM banks WHERE id = $3), $4, $5)`,
-        [runPk, err.status >= 500 ? 'city_5xx' : 'bank_connect', event.bank ?? null, detail, event.at ?? null],
-      );
-    } catch (dbErr) {
-      console.error('could not record failure:', dbErr.message);
     }
-  }
+    return stored;
+  });
 }
